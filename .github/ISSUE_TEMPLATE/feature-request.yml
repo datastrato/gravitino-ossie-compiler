@@ -1,0 +1,31 @@
+# Adapted from Apache Gravitino.
+name: Feature Request
+title: "[FEATURE] "
+description: Request a new capability in the Ossie query compiler.
+labels: [feature]
+body:
+  - type: textarea
+    id: feature
+    attributes:
+      label: Describe the feature
+      description: What should a caller be able to do? Include an example model or query if it helps.
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation
+      description: What use case would this enable?
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe any approach you have in mind.
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Link relevant Ossie specification sections, design documents, or related issues.

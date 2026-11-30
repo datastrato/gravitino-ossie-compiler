@@ -1,0 +1,25 @@
+# Adapted from Apache Gravitino.
+name: Epic
+title: "[EPIC] "
+description: Track a compiler proposal that spans several issues.
+labels: [epic]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Describe the proposal
+      description: State the goal and link any design or specification that defines the expected behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: tasks
+    attributes:
+      label: Task list
+      description: Use a Markdown checklist. Link existing issues and describe tasks that still need an issue.
+      placeholder: |
+        - [ ] Define the expected query behavior
+        - [ ] Implement the change
+        - [ ] Add conformance cases
+    validations:
+      required: true

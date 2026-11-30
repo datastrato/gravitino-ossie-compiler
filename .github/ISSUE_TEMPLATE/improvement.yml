@@ -1,0 +1,19 @@
+# Adapted from Apache Gravitino.
+name: Improvement
+title: "[Improvement] "
+description: Improve existing compiler behavior, performance, or usability.
+labels: [improvement]
+body:
+  - type: textarea
+    id: improvement
+    attributes:
+      label: What would you like to improve?
+      description: Describe the current behavior and the outcome you want. Include a query, plan, or measurement when relevant.
+    validations:
+      required: true
+
+  - type: textarea
+    id: approach
+    attributes:
+      label: Suggested approach
+      description: Describe how you would make the improvement, if you have a solution in mind.

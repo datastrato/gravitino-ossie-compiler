@@ -1,0 +1,24 @@
+<!--
+Adapted from Apache Gravitino.
+Use [#<issue>] <type>(<scope>): <summary>, for example "[#123] fix(planner): preserve metric grain".
+For a small change without an issue, use [MINOR], for example "[MINOR] docs: clarify a query example".
+Open a draft PR while the change is still in progress.
+-->
+
+### What changes were proposed in this pull request?
+
+<!-- Summarize the change. For a design PR, list the decisions you want reviewed. -->
+
+### Why are the changes needed?
+
+<!-- Explain the problem or use case. Link the related issue or design.
+Use "Fixes #123" when merging this PR should close the issue. -->
+
+### Does this PR introduce _any_ user-facing change?
+
+<!-- Describe changes to accepted models or queries, generated SQL, diagnostics, or the API and CLI. -->
+
+### How was this patch tested?
+
+<!-- List the checks you ran and their results. For query behavior, name the conformance cases or
+engine tests. For documentation, describe how you checked the examples or links. -->

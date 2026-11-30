@@ -1,0 +1,22 @@
+# Adapted from Apache Gravitino.
+name: Subtask
+title: "[Subtask] "
+description: Track one part of a larger issue.
+labels: [subtask]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: Describe the subtask
+      description: What work belongs in this task, and how will we know it is complete?
+    validations:
+      required: true
+
+  - type: input
+    id: parent
+    attributes:
+      label: Parent issue
+      description: Link the issue that tracks the larger change.
+      placeholder: "#123 or a full issue URL"
+    validations:
+      required: true

@@ -1,0 +1,41 @@
+# Adapted from Apache Gravitino.
+name: Bug Report
+title: "[Bug report] "
+description: Report incorrect results, unexpected SQL or diagnostics, or a compiler failure.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Compiler version or commit
+      description: Enter the release tag or the Git commit you built.
+    validations:
+      required: true
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: What did you expect and what happened? For incorrect query results, include example rows.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How to reproduce
+      description: Give the command or API call. For a query issue, include a small Ossie model, the query, and the target SQL dialect.
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Compiler output
+      description: Include any relevant generated SQL, Explain plan, diagnostic code, or stack trace.
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: If you ran the SQL, include the engine version and any settings that affect the result.
