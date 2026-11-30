@@ -4,6 +4,7 @@ jackson = "2.15.2"
 junit = "5.8.1"
 
 [libraries]
+calcite-core = { module = "org.apache.calcite:calcite-core", version = "1.40.0" }
 guava = { module = "com.google.guava:guava", version = "32.1.3-jre" }
 jackson-annotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jackson" }
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
