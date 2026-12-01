@@ -5,11 +5,10 @@ package com.datastrato.gravitino.semantic.compiler.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.datastrato.gravitino.semantic.compiler.api.CompilationMetadata.OutputColumn;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
@@ -23,9 +22,11 @@ class TestOssieModel {
   @Test
   void vendorFormsProduceTheSameBindingWithoutDependingOnGravitino() {
     String old =
-        "custom_extensions: [{vendor_name: GRAVITINO, data: '{\"aggregate_functions\":{\"trino\":[\"Geo_Mean\"]}}'}]\n";
+        "custom_extensions: [{vendor_name: GRAVITINO, data:"
+            + " '{\"aggregate_functions\":{\"trino\":[\"Geo_Mean\"]}}'}]\n";
     String current =
-        "nonportable_extensions: [{vendor_name: GRAVITINO, data: {aggregate_functions: {TRINO: [geo_mean]}}}]\n";
+        "nonportable_extensions: [{vendor_name: GRAVITINO, data: {aggregate_functions: {TRINO:"
+            + " [geo_mean]}}}]\n";
     for (String form : List.of(old, current)) {
       OssieModel model = OssieModel.parse(MODEL + form);
       assertEquals("future", model.version());
@@ -48,13 +49,17 @@ class TestOssieModel {
   @Test
   void resultCarriesIndependentBuildAndModelVersions() {
     OutputColumn column = new OutputColumn("area", "customers.region", "String");
-    Result<String> result =
-        Result.success("sql", new CompilationMetadata("future", List.of(column)));
+    List<OutputColumn> columns = new ArrayList<>(List.of(column));
+    Result<CompiledQuery> result =
+        Result.success(new CompiledQuery("sql", columns), new CompilationMetadata("future"));
     assertFalse(result.getMetadata().getCompilerVersion().trim().isEmpty());
     assertEquals("future", result.getMetadata().getOssieVersion());
-    assertEquals("customers.region", result.getMetadata().getColumns().get(0).getMember());
+    assertEquals("customers.region", result.getValue().getColumns().get(0).getMember());
     assertEquals("area", column.getName());
     assertEquals("String", column.getDeclaredType());
-    assertNull(new CompilationMetadata(null, null).getColumns());
+    columns.clear();
+    assertEquals("sql", result.getValue().getSql());
+    assertEquals(1, result.getValue().getColumns().size());
+    assertThrows(UnsupportedOperationException.class, () -> result.getValue().getColumns().clear());
   }
 }

@@ -3,6 +3,7 @@
  */
 package com.datastrato.gravitino.semantic.compiler.api;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -100,18 +101,34 @@ public abstract class ExplainNode {
     private final String relationship;
     private final String joinType;
     private final String toDataset;
+    private final List<String> path;
+    private final List<String> dimensions;
+    private final boolean filter;
 
     /**
      * @param relationship declared relationship name
      * @param joinType LEFT or INNER
      * @param toDataset the dataset the step joins to
+     * @param path relationship names from the branch home to this join
+     * @param dimensions dimension outputs bound to this path
+     * @param filter whether the row filter reads this path
      * @param input previous step
      */
-    public Join(String relationship, String joinType, String toDataset, ExplainNode input) {
+    public Join(
+        String relationship,
+        String joinType,
+        String toDataset,
+        List<String> path,
+        List<String> dimensions,
+        boolean filter,
+        ExplainNode input) {
       super(Type.JOIN, Collections.singletonList(input));
       this.relationship = relationship;
       this.joinType = joinType;
       this.toDataset = toDataset;
+      this.path = immutable(path);
+      this.dimensions = immutable(dimensions);
+      this.filter = filter;
     }
 
     /**
@@ -133,6 +150,23 @@ public abstract class ExplainNode {
      */
     public String getToDataset() {
       return toDataset;
+    }
+
+    /** @return the selected relationship path in model names */
+    public List<String> getPath() {
+      return path;
+    }
+
+    /** @return dimension output names reading this join */
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public List<String> getDimensions() {
+      return dimensions;
+    }
+
+    /** @return whether the filter reads this join */
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    public boolean isFilter() {
+      return filter;
     }
   }
 
