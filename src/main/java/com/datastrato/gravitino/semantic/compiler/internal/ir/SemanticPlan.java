@@ -221,7 +221,11 @@ public final class SemanticPlan {
 
   /** One relationship step of a branch. */
   public static final class JoinStep {
-    private final String relationship;
+    private final List<String> path;
+    private final String parentAlias;
+    private final String alias;
+    private final List<String> dimensions;
+    private final boolean filter;
     private final String joinType;
     private final String toDataset;
     private final BoundExpression condition;
@@ -229,14 +233,29 @@ public final class SemanticPlan {
     /**
      * Creates a join step.
      *
-     * @param relationship declared relationship name
+     * @param path relationship names from the home to this join
+     * @param parentAlias SQL alias of the preceding path prefix
+     * @param alias SQL alias of this path
+     * @param dimensions dimension outputs using this path
+     * @param filter whether the filter reads this path
      * @param joinType LEFT or INNER
      * @param toDataset dataset the step joins to
      * @param condition ON predicate pairing the relationship columns
      */
     public JoinStep(
-        String relationship, String joinType, String toDataset, BoundExpression condition) {
-      this.relationship = relationship;
+        List<String> path,
+        String parentAlias,
+        String alias,
+        String joinType,
+        String toDataset,
+        BoundExpression condition,
+        List<String> dimensions,
+        boolean filter) {
+      this.path = immutable(path);
+      this.parentAlias = parentAlias;
+      this.alias = alias;
+      this.dimensions = immutable(dimensions);
+      this.filter = filter;
       this.joinType = joinType;
       this.toDataset = toDataset;
       this.condition = condition;
@@ -246,7 +265,32 @@ public final class SemanticPlan {
      * @return declared relationship name
      */
     public String getRelationship() {
-      return relationship;
+      return path.get(path.size() - 1);
+    }
+
+    /** @return relationship names identifying this table instance */
+    public List<String> getPath() {
+      return path;
+    }
+
+    /** @return parent table alias */
+    public String getParentAlias() {
+      return parentAlias;
+    }
+
+    /** @return table alias used by the bound SQL expressions */
+    public String getAlias() {
+      return alias;
+    }
+
+    /** @return dimension outputs using this path */
+    public List<String> getDimensions() {
+      return dimensions;
+    }
+
+    /** @return whether the filter uses this path */
+    public boolean isFilter() {
+      return filter;
     }
 
     /**
