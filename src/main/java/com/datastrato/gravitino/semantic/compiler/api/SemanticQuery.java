@@ -48,9 +48,9 @@ public final class SemanticQuery {
       @JsonProperty("dimensions") @Nullable List<Dimension> dimensions,
       @JsonProperty("metrics") @Nullable List<Metric> metrics,
       @JsonProperty("filter") @Nullable String filter,
-      @JsonProperty("filterUsing") @Nullable List<String> filterUsing,
-      @JsonProperty("innerJoin") @Nullable List<String> innerJoin,
-      @JsonProperty("orderBy") @Nullable List<SortKey> orderBy,
+      @JsonProperty("filter_using") @Nullable List<String> filterUsing,
+      @JsonProperty("inner_join") @Nullable List<String> innerJoin,
+      @JsonProperty("order_by") @Nullable List<SortKey> orderBy,
       @JsonProperty("limit") @Nullable Long limit,
       @JsonProperty("offset") @Nullable Long offset,
       @JsonProperty("extensions") @Nullable List<String> extensions) {
@@ -66,7 +66,7 @@ public final class SemanticQuery {
   }
 
   /**
-   * Reads a Layer 3 query document using the same wire contract as the CLI and REST API.
+   * Reads a Layer 3 query document using the same wire contract as the command-line query file.
    *
    * @param document query object with omitted optional properties
    * @return the decoded query in declaration order
@@ -101,6 +101,7 @@ public final class SemanticQuery {
   /**
    * @return relationship names selecting the filter's path
    */
+  @JsonProperty("filter_using")
   public List<String> getFilterUsing() {
     return filterUsing;
   }
@@ -108,6 +109,7 @@ public final class SemanticQuery {
   /**
    * @return relationship names joined with INNER JOIN
    */
+  @JsonProperty("inner_join")
   public List<String> getInnerJoin() {
     return innerJoin;
   }
@@ -115,6 +117,7 @@ public final class SemanticQuery {
   /**
    * @return output sort keys
    */
+  @JsonProperty("order_by")
   public List<SortKey> getOrderBy() {
     return orderBy;
   }

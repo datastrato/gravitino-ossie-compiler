@@ -45,7 +45,7 @@ class TestCompilerContracts {
     ObjectMapper mapper = new ObjectMapper();
     String json =
         "{\"dimensions\":[\"customers.region\"],\"metrics\":[\"orders.revenue\"],"
-            + "\"filterUsing\":[],\"limit\":0}";
+            + "\"filter_using\":[],\"limit\":0}";
     SemanticQuery query = mapper.readValue(json, SemanticQuery.class);
     assertEquals("customers.region", query.getDimensions().get(0).getField());
     assertEquals("orders.revenue", query.getMetrics().get(0).getMetric());
@@ -75,12 +75,12 @@ class TestCompilerContracts {
             "{\"dimensions\":[{\"field\":\"a.b\",\"alias\":null}]}",
             "{\"dimensions\":[{\"field\":\"a.b\",\"expression\":\"c.d\"}]}",
             "{\"dimensions\":[{}]}",
-            "{\"filterUsing\":[null]}",
+            "{\"filter_using\":[null]}",
             "{\"limit\":\"2\"}",
             "{\"limit\":2.5}",
             "{\"limit\":9223372036854775808}",
             "{\"offset\":-1}",
-            "{\"orderBy\":[{\"output\":\"revenue\",\"direction\":\"SIDEWAYS\"}]}")) {
+            "{\"order_by\":[{\"output\":\"revenue\",\"direction\":\"SIDEWAYS\"}]}")) {
       JsonMappingException e =
           assertThrows(
               JsonMappingException.class, () -> mapper.readValue(json, SemanticQuery.class), json);
@@ -89,22 +89,22 @@ class TestCompilerContracts {
   }
 
   @Test
-  void restQueryEncodingRetainsExtensionsAndPathArguments() throws Exception {
+  void queryJsonRoundTripsExtensionsAndPathArguments() throws Exception {
     SemanticQuery query =
         new ObjectMapper()
             .readValue(
                 """
-        {"dimensions":[
-          {"field":"date_dim.month","alias":"ship_month","using":["orders_ship_date"]},
-          {"field":"customers.region"}],
-         "metrics":[{"metric":"orders.total_revenue"}],
-         "filter":"orders.status = 'COMPLETE' AND customers.segment = 'SMB'",
-         "filterUsing":["orders_to_customers"],
-         "innerJoin":["orders_to_customers"],
-         "orderBy":[{"output":"revenue","direction":"DESC","nulls":"FIRST"}],
-         "limit":10,"offset":20,
-         "extensions":["cross-dataset-filter"]}
-        """,
+                {"dimensions":[
+                  {"field":"date_dim.month","alias":"ship_month","using":["orders_ship_date"]},
+                  {"field":"customers.region"}],
+                 "metrics":[{"metric":"orders.total_revenue"}],
+                 "filter":"orders.status = 'COMPLETE' AND customers.segment = 'SMB'",
+                 "filter_using":["orders_to_customers"],
+                 "inner_join":["orders_to_customers"],
+                 "order_by":[{"output":"revenue","direction":"DESC","nulls":"FIRST"}],
+                 "limit":10,"offset":20,
+                 "extensions":["cross-dataset-filter"]}
+                """,
                 SemanticQuery.class);
     assertEquals("ship_month", query.getDimensions().get(0).getAlias());
     assertEquals(List.of("orders_ship_date"), query.getDimensions().get(0).getUsing());
@@ -116,6 +116,18 @@ class TestCompilerContracts {
     assertEquals(List.of("cross-dataset-filter"), query.getExtensions());
     assertEquals(10L, query.getLimit());
     assertEquals(20L, query.getOffset());
+    ObjectMapper mapper = new ObjectMapper();
+    var encoded = mapper.valueToTree(query);
+    for (String key : List.of("filter_using", "inner_join", "order_by")) {
+      assertTrue(encoded.has(key), key);
+    }
+    for (String key : List.of("filterUsing", "innerJoin", "orderBy")) {
+      assertFalse(encoded.has(key), key);
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              SemanticQuery.fromJson(mapper.createObjectNode().set(key, mapper.createArrayNode())));
+    }
   }
 
   @Test
@@ -139,6 +151,9 @@ class TestCompilerContracts {
                         "orders_to_customers",
                         "LEFT",
                         "customers",
+                        List.of("orders_to_customers"),
+                        List.of("region"),
+                        false,
                         new ExplainNode.Dataset("orders")))));
     ExplainNode returns =
         new ExplainNode.Branch(

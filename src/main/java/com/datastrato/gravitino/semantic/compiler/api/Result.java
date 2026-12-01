@@ -25,6 +25,7 @@ public final class Result<T> {
     this.value = value;
     this.diagnostics = Collections.unmodifiableList(new ArrayList<>(diagnostics));
   }
+
   /**
    * Creates a success.
    *
@@ -33,11 +34,11 @@ public final class Result<T> {
    * @return successful result
    */
   public static <T> Result<T> success(T value) {
-    return success(value, new CompilationMetadata(null, null));
+    return success(value, new CompilationMetadata(null));
   }
 
   /**
-   * Returns a successful value together with provenance and any output columns.
+   * Returns a successful value together with provenance.
    *
    * @param <T> result value type
    * @param value successful value
@@ -47,6 +48,7 @@ public final class Result<T> {
   public static <T> Result<T> success(T value, CompilationMetadata metadata) {
     return new Result<>(Objects.requireNonNull(value, "value"), Collections.emptyList(), metadata);
   }
+
   /**
    * Creates a failure.
    *
@@ -55,7 +57,7 @@ public final class Result<T> {
    * @return failed result without a value
    */
   public static <T> Result<T> failure(Diagnostic diagnostic) {
-    return failure(diagnostic, new CompilationMetadata(null, null));
+    return failure(diagnostic, new CompilationMetadata(null));
   }
 
   /**
@@ -79,12 +81,14 @@ public final class Result<T> {
   public CompilationMetadata getMetadata() {
     return metadata;
   }
+
   /**
    * @return whether compilation succeeded
    */
   public boolean isSuccess() {
     return value != null;
   }
+
   /**
    * @return successful value, or null on failure
    */
@@ -92,6 +96,7 @@ public final class Result<T> {
   public T getValue() {
     return value;
   }
+
   /**
    * @return immutable diagnostics; empty on success
    */
