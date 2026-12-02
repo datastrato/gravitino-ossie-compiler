@@ -3,6 +3,7 @@
  */
 package com.datastrato.gravitino.semantic.compiler.api;
 
+import com.datastrato.gravitino.semantic.compiler.internal.CompilerFailure;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -37,8 +38,18 @@ final class OssieModelReader {
 
   private OssieModelReader() {}
 
-  static OssieModel parse(String input) {
-    JsonNode root = read(YAML, input, "$");
+  static Result<OssieModel> parse(String input) {
+    String version = null;
+    try {
+      JsonNode root = read(YAML, input, "$", "INVALID_INPUT");
+      version = root.path("version").textValue();
+      return Result.success(model(root), new CompilationMetadata(version));
+    } catch (CompilerFailure failure) {
+      return Result.failure(failure.diagnostic(), new CompilationMetadata(version));
+    }
+  }
+
+  private static OssieModel model(JsonNode root) {
     object(root, "$", "version", "name", "datasets", "relationships", "metrics");
     string(root.path("version"), "$.version");
     string(root.path("name"), "$.name");
@@ -93,7 +104,7 @@ final class OssieModelReader {
             if ("GRAVITINO".equalsIgnoreCase(entry.get("vendor_name").textValue())) {
               JsonNode data = entry.get("data");
               if (data.isTextual()) {
-                data = read(JSON, data.textValue(), path + ".data");
+                data = read(JSON, data.textValue(), path + ".data", "E_INVALID_MODEL");
               }
               if (!data.isObject()) {
                 throw invalid(path + ".data", "expected a GRAVITINO extension object");
@@ -243,15 +254,18 @@ final class OssieModelReader {
     }
   }
 
-  private static JsonNode read(ObjectMapper mapper, String text, String path) {
+  private static JsonNode read(ObjectMapper mapper, String text, String path, String code) {
+    if (text == null || text.trim().isEmpty()) {
+      throw new CompilerFailure(code, "empty document", path, null);
+    }
     try {
       JsonNode node = mapper.readTree(text);
       if (node == null || node.isMissingNode()) {
-        throw invalid(path, "empty document");
+        throw new CompilerFailure(code, "empty document", path, null);
       }
       return node;
     } catch (JsonProcessingException ex) {
-      throw invalid(path, ex.getOriginalMessage());
+      throw new CompilerFailure(code, ex.getOriginalMessage(), path, null);
     }
   }
 
@@ -261,7 +275,7 @@ final class OssieModelReader {
         .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
   }
 
-  private static IllegalArgumentException invalid(String path, String message) {
-    return new IllegalArgumentException("E_INVALID_MODEL at " + path + ": " + message);
+  private static CompilerFailure invalid(String path, String message) {
+    return new CompilerFailure("E_INVALID_MODEL", message, path, null);
   }
 }

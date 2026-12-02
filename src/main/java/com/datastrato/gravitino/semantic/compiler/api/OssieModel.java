@@ -3,6 +3,7 @@
  */
 package com.datastrato.gravitino.semantic.compiler.api;
 
+import com.datastrato.gravitino.semantic.compiler.internal.binding.ModelIndex;
 import com.fasterxml.jackson.annotation.JsonValue;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
@@ -17,21 +18,26 @@ import javax.annotation.Nullable;
 /** Immutable Ossie model input, independent of the catalog that stores the model. */
 public final class OssieModel {
   private final JsonNode document;
+  private final ModelIndex index;
   private final Map<String, Set<String>> aggregates;
 
   OssieModel(JsonNode document, Map<String, Set<String>> aggregates) {
     this.document = document;
     this.aggregates = aggregates;
+    this.index = new ModelIndex(this);
+  }
+
+  ModelIndex index() {
+    return index;
   }
 
   /**
    * Parses an Ossie YAML or JSON document. Invalid input identifies the offending model path.
    *
    * @param text serialized Ossie document
-   * @return validated compiler model
-   * @throws IllegalArgumentException if the document is invalid
+   * @return an indexed snapshot on success, or a syntax or structural diagnostic on failure
    */
-  public static OssieModel parse(String text) {
+  public static Result<OssieModel> parse(String text) {
     return OssieModelReader.parse(text);
   }
 
