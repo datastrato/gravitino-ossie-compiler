@@ -7,7 +7,11 @@ import com.datastrato.gravitino.semantic.compiler.api.SemanticQuery;
 import com.datastrato.gravitino.semantic.compiler.internal.binding.BoundExpression;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import javax.annotation.Nullable;
 
 /**
@@ -122,6 +126,7 @@ public final class SemanticPlan {
   public static final class Branch {
     private final String homeDataset;
     private final List<JoinStep> joins;
+    private final List<DimensionLookup> lookups;
     @Nullable private final KeyRelation keyRelation;
     @Nullable private final BoundExpression filter;
     private final List<Component> components;
@@ -149,7 +154,8 @@ public final class SemanticPlan {
         boolean anchor) {
       this.homeDataset = homeDataset;
       this.joins = immutable(joins);
-      this.keyRelation = keyRelation;
+      this.lookups = DimensionLookup.plan(homeDataset, this.joins, dimensions, filter);
+      this.keyRelation = lookups.isEmpty() ? keyRelation : null;
       this.filter = filter;
       this.components = immutable(components);
       this.dimensions = immutable(dimensions);
@@ -171,7 +177,45 @@ public final class SemanticPlan {
     }
 
     /**
-     * @return deduplication over the home join fields, or null
+     * @return dimension-side lookups chosen for this branch, in first-hop order
+     */
+    public List<DimensionLookup> getLookups() {
+      return lookups;
+    }
+
+    /**
+     * @return physical home keys that cannot be NULL in the general key relation. An inner equality
+     *     join requires a match at every preceding equality step on its path.
+     */
+    public Set<String> matchedHomeKeys() {
+      Map<String, Set<String>> keysByAlias = new LinkedHashMap<>();
+      Set<String> required = new LinkedHashSet<>();
+      for (JoinStep step : joins) {
+        if (!DimensionLookup.keyEqualities(
+            step.getCondition().getPhysical(), step.getParentAlias(), step.getAlias())) {
+          continue;
+        }
+        Set<String> rootKeys = keysByAlias.get(step.getParentAlias());
+        if (step.getParentAlias().equals(homeDataset)) {
+          rootKeys = new LinkedHashSet<>();
+          for (List<String> field : BoundExpression.columns(step.getCondition().getPhysical())) {
+            if (field.get(0).equals(homeDataset)) {
+              rootKeys.add(field.get(1));
+            }
+          }
+        }
+        if (rootKeys != null) {
+          keysByAlias.put(step.getAlias(), rootKeys);
+          if ("INNER".equals(step.getJoinType())) {
+            required.addAll(rootKeys);
+          }
+        }
+      }
+      return required;
+    }
+
+    /**
+     * @return the general key relation when the branch uses one
      */
     @Nullable
     public KeyRelation getKeyRelation() {
@@ -268,27 +312,37 @@ public final class SemanticPlan {
       return path.get(path.size() - 1);
     }
 
-    /** @return relationship names identifying this table instance */
+    /**
+     * @return relationship names identifying this table instance
+     */
     public List<String> getPath() {
       return path;
     }
 
-    /** @return parent table alias */
+    /**
+     * @return parent table alias
+     */
     public String getParentAlias() {
       return parentAlias;
     }
 
-    /** @return table alias used by the bound SQL expressions */
+    /**
+     * @return table alias used by the bound SQL expressions
+     */
     public String getAlias() {
       return alias;
     }
 
-    /** @return dimension outputs using this path */
+    /**
+     * @return dimension outputs using this path
+     */
     public List<String> getDimensions() {
       return dimensions;
     }
 
-    /** @return whether the filter uses this path */
+    /**
+     * @return whether the filter uses this path
+     */
     public boolean isFilter() {
       return filter;
     }
