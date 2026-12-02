@@ -285,12 +285,13 @@ The JSON file for the first [usage example](#usage-scenario) contains the follow
 
 The compiler uses the error codes of [Layer 3 §8](https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors). When a query has several problems, it reports the first one in that list. The list checks the request first (codes 1–9), then the metric definitions (10–12), then paths (13–17). For example, a query whose model-scoped metric uses a field outside any aggregate, and whose dimension cannot be reached, reports `E_UNAGGREGATED_FINER_GRAIN_REFERENCE`, not `E_NO_PATH`.
 
-The table places compiler diagnostics alongside the Layer 3 checks. For `E_INVALID_MODEL`, the stage depends on whether the error is in the model structure or in an expression used by the query.
+Model loading checks document syntax and structure before returning a snapshot. The query checks below apply to operations on a successfully loaded model. A model expression that violates name resolution can still give `E_INVALID_MODEL` when a query selects it.
 
 | Code | Condition | Checked |
 | --- | --- | --- |
-| `E_UNSUPPORTED_DIALECT` | The compiler has no support for the requested dialect. | Before everything else |
-| `E_INVALID_MODEL` | The model contains an unsupported standard property or value shape, or a declared key names an unknown field. | During model loading or indexing, before query validation |
+| `INVALID_INPUT` | The supplied model text cannot be parsed as YAML or JSON. | During model loading |
+| `E_INVALID_MODEL` | The document contains an unsupported standard property or value shape, or a key or relationship refers to an unknown member. | During model loading |
+| `E_UNSUPPORTED_DIALECT` | The compiler has no support for the requested dialect. | First check in Compile, Explain, and dimension discovery |
 | `E_INVALID_MODEL` | The selected expression of a member used by the query violates the [name resolution rules](#name-resolution), such as a model-scoped metric using an unqualified field. | Binding priority 1 (highest) |
 | `E_MISSING_EXPRESSION` | A model member used by the query has no expression for the dialect. | Binding priority 2 |
 | `E_DUPLICATE_EXPRESSION` | A model member used by the query has more than one expression for the dialect. | Binding priority 3 |
@@ -319,7 +320,7 @@ Orders the final rows by output names: `--order-by "total_revenue DESC"`, repeat
 - NULLs sort as the largest value, so ascending keys put them last and descending keys put them first, unless the key specifies `NULLS FIRST` or `NULLS LAST`. The [SQL generator](#sql-generation) can add a sort key when the dialect lacks explicit NULL placement.
 - With `--order-by` alone, only the requested output keys determine row order. If EAST and WEST both have revenue 300, either may come first under `--order-by "revenue DESC"`. Adding `--order-by "region ASC"` puts EAST first.
 
-Every key in the final `ORDER BY` must be orderable in the target engine. This includes dimensions added for [pagination](#pagination). The optional Ossie `datatype` describes a member's logical type. The target engine checks the physical types of the generated sort keys during SQL analysis.
+Every key in the final `ORDER BY` must be orderable in the target engine. This includes dimensions added for [pagination](#pagination). The optional Ossie `datatype` describes a member's logical type. A field declared `Opaque` can read a Trino `ARRAY(VARCHAR)`, which is orderable, or a `MAP(VARCHAR, VARCHAR)`, which is not. With `Opaque` or an omitted `datatype`, the compiler emits the required sort keys. The target engine checks their physical types during SQL analysis. [Ossie data types](https://github.com/apache/ossie/blob/3719487ff2744b207d0cc9bed66f5406f410dc3d/core-spec/spec.md#data-types)
 
 With neither sorting nor pagination, row order is undefined.
 
@@ -434,9 +435,15 @@ A simple path through a model with N datasets has at most N − 1 steps. Phase 1
 
 A model declares that each order matches at most one customer, but the data may not follow that rule. If the `customers` table has two rows for C1, both in EAST, a plain `LEFT JOIN` followed by `SUM` counts orders O1 and O2 twice. Layer 3 requires that each home row counts once in each group it matches after the filter, whether or not the data follows the declared cardinality ([§4](https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md?plain=1#L208), [§6 S2](https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md?plain=1#L339)).
 
-For a single equality join, Phase 1 can deduplicate the join key and grouping fields on the dimension side. The [usage example](#usage-scenario) reads each distinct `(customer_id, region)` pair from `customers` and left joins those pairs to `orders`. The branch reads the fact table once. Two independent dimension joins can use the same rewrite when each supplies its own grouping fields and the two lookups preserve the distinct tuples and unmatched rows after filtering. A filter on a projected dimension field can stay after the left join so it also sees unmatched rows.
+Phase 1 can build a **dimension-side lookup** for each first-hop relationship. The first hop must compare corresponding home and dimension key columns with `=`, and every subsequent hop in the lookup must be a `LEFT JOIN`. Follow the selected paths below each first hop and keep distinct tuples of its dimension key and all grouping fields from those paths. Keeping the fields together preserves the combinations that occur in the data. Join each lookup to the home rows using the original first-hop join type and key comparisons. Independent lookups can share one fact scan.
 
-For joins where those lookups cannot establish the correct per-group counts, the compiler builds a **key relation** from the home dataset.
+The [usage example](#usage-scenario) looks up distinct `(customer_id, region)` pairs. For the two-hop path `store_sales → customer → customer_address` grouped by state, join customers to addresses inside the lookup, keep distinct `(c_customer_sk, ca_state)` pairs, then left join those pairs to sales. If the address step is an `INNER JOIN`, a sale without a customer must drop out. Moving that step inside the lookup would let the outer left join keep the sale.
+
+Apply a deterministic filter after the joins when the home row and the grouping fields retained by the lookups supply all its inputs. If the filter reads an additional field such as `customers.segment` while grouping by `customers.region`, compute its Boolean result inside the lookup when the entire predicate is deterministic and reads only that lookup. Keep distinct tuples of the join key, grouping fields and Boolean result. Carry a match marker that is true for every lookup row.
+
+After the join, a matched row passes only when its stored result is true. For an unmatched left join, the marker is NULL. Evaluate the predicate with the lookup fields set to NULL, so `segment IS NULL` passes and `segment IS NOT NULL` fails. If a customer matched but all its rows failed the filter, the order contributes to no group.
+
+The compiler builds a **key relation** from the home dataset when the branch has an inner join below the first hop, a first-hop condition outside simple column equalities, or grouping or filtering that the lookup cannot preserve. This includes a filter that needs an omitted dimension field together with a home field or a field from another lookup.
 
 1. Take the distinct values of the required home fields, such as `orders.customer_id`. When a bound filter reads only home fields and is known to be deterministic, also apply it to the home rows before this `DISTINCT`.
 2. Join those values along the branch's paths, apply any filter on the joined datasets, and keep the distinct combinations of join values and dimension values.
@@ -459,11 +466,11 @@ GROUP BY kr.region
 
 The key relation contains `(C1, EAST)`, `(C2, EAST)`, and `(C3, WEST)`. Each order contributes once, giving EAST `100 + 200 + 50 = 350` and WEST 300. The `orders.amount >= 100` filter in the [usage example](#usage-scenario) excludes O3, leaving 300 in both regions.
 
-`k` takes its customer keys from `orders`. The `LEFT JOIN` keeps each unmatched key in `kr` with a NULL region. If another order has amount 120 and a NULL customer key, `kr` contains `(NULL, NULL)`. The outer `JOIN` uses `IS NOT DISTINCT FROM`, so that order matches this row and contributes 120 to the NULL region.
+`k` takes its customer keys from `orders`. Suppose another order has amount 120 and a NULL customer key, and an EAST customer also has a NULL key. The relationship uses `=`, so the order has no matching customer. The `LEFT JOIN` keeps its key in `kr` as `(NULL, NULL)`. The outer `JOIN` uses `IS NOT DISTINCT FROM` to match the order to its own key in `kr`. The order contributes 120 to the NULL region.
 
 Each home row meets each distinct dimension tuple once, while two orders with the same values still count twice. If a filter reads both the home dataset and a joined dataset (an [extension](#filters)), step 1 also takes the home fields that the filter reads, and step 3 joins on them too. A branch without joins needs no key relation.
 
-**Fact row identity.** Selecting each order once by its primary key would need a key on every dataset with metrics. It would also merge two identical rows when the key does not hold. The general key relation needs no primary key and costs a second read of the required home columns. On Trino 478, its `IS NOT DISTINCT FROM` join back to the fact table can produce a cross join followed by a filter. The [performance acceptance criteria](#performance-tests) specify the scan counts and joins for the two-dimension example.
+**Fact row identity.** Selecting each order once by its primary key would need a key on every dataset with metrics. It would also merge two identical rows when the key does not hold. The general key relation needs no primary key and costs a second read of the required home columns. On Trino 478, its `IS NOT DISTINCT FROM` join back to the fact table can produce a cross join followed by a filter. The [performance tests](#performance-tests) cover both dimension-side lookups and a null-safe rejoin on a `BIGINT` key.
 
 **Relationship cardinality.** Phase 1 preserves the per-group counts even when the data violates a declared relationship. Skipping deduplication on the strength of trusted cardinality remains [later work](#later). [Layer 3 Appendix A.1](https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#a1-layer-3-options) places that opt-in in a future Layer 2 extension.
 
@@ -648,7 +655,7 @@ flowchart LR
 
 1. **Validate the query:** check its shape, references, and output names (Layer 3 codes 1–9).
 2. **Bind the model members** referenced by the dimensions, metrics, and filter. Select and parse their target-dialect expressions and resolve references. Apply the metric-definition checks (Layer 3 codes 10–12) to the bound expressions and pass the metric components and final calculation to the planner. See [Function Binding](#function-binding).
-3. **Plan:** find paths and check reachability (codes 13–17), group components into branches, add the key relations, and plan the combination, sorting, and pagination steps.
+3. **Plan the branches** after finding paths and checking reachability (codes 13–17). Group components by home dataset, choose how each branch [counts its rows once per group](#counting-each-row-once), and plan the combination, sorting, and pagination steps.
 4. **Lower the semantic plan** to relational operations over bound inputs, including measure evaluation for each group.
 5. **Generate SQL** from those operations and render one statement in the target dialect.
 
@@ -656,24 +663,26 @@ When a step finds several applicable errors, it reports the one with the highest
 
 ### Semantic IR and Explain
 
-The Semantic IR records the Layer 3 planner's decisions in model terms. Each branch records its home dataset, each join's parent, relationship and join type, and the selected paths for the dimensions and filter. This preserves the roles of repeated datasets through SQL generation and Explain. The plan also records the key relation, the components and their combination, the metric expressions computed from them, and the sorting and pagination steps.
+The Semantic IR records the Layer 3 planner's decisions in model terms. Each branch records its home dataset, each join's parent, relationship and join type, and the selected paths for the dimensions and filter. This preserves the roles of repeated datasets through SQL generation and Explain. The plan also records the components and their combination, the metric expressions computed from them, and the sorting and pagination steps.
 
-Explain returns the Semantic IR as a tree that uses model names. For the second query of the [usage scenario](#usage-scenario):
+Each metric branch records the planner's deduplication choice. Explain shows the keys and grouping fields for each dimension-side lookup, or the home fields for a general key relation. A plain aggregation on one dataset needs no such step. SQL generation uses the same choice recorded in the branch.
+
+Explain returns the Semantic IR as a tree that uses model names. Both branches of the second [usage example](#usage-scenario) look up distinct customer and region pairs.
 
 ```text
 Combine on customers.region
 ├─ Branch orders
 │    Join orders_to_customers (LEFT) to customers
-│    Key relation on orders.customer_id
+│      Look up distinct (customers.customer_id, customers.region)
 │    Aggregate orders.total_revenue
 └─ Branch returns
      Join returns_to_customers (LEFT) to customers
-     Key relation on returns.customer_id
+       Look up distinct (customers.customer_id, customers.region)
      Aggregate returns.total_returns
 Output region, total_revenue, total_returns
 ```
 
-Explain stops before SQL generation. A successful Explain means the query and model are valid for the dialect; compilation can still fail with `E_SQL_GENERATION`.
+Explain stops before SQL generation. A successful Explain means the query and model are valid for the dialect. Compilation can still fail with `E_SQL_GENERATION`. The [performance tests](#performance-tests) use Trino's own `EXPLAIN` to check physical joins and scan counts.
 
 ### Relational Operations and Measure Evaluation
 
@@ -708,7 +717,7 @@ The shared SQL generator uses the native form when the adapter supports it, incl
 
 | Operation | SQL generation |
 | --- | --- |
-| NULL-safe equality | Use the dialect's comparison for nullable join keys, such as `IS NOT DISTINCT FROM` on Trino or `<=>` on Spark. Two NULL keys match. A NULL key and a non-NULL key do not match. |
+| NULL-safe equality | Model relationship joins compare each pair of key fields with `=`. A NULL home key never matches a NULL dimension key. When joining home rows back to the [general key relation](#counting-each-row-once), use null-safe equality on the home key values, such as `IS NOT DISTINCT FROM` on Trino or `<=>` on Spark. Two NULL values match in this rejoin. |
 | Explicit NULL ordering | For `k ASC NULLS LAST`, a dialect without explicit NULL placement can sort by `CASE WHEN k IS NULL THEN 1 ELSE 0 END, k ASC`. |
 | Aggregate `FILTER` | For `SUM(x) FILTER (WHERE p)`, `SUM(CASE WHEN p THEN x END)` preserves the result, including NULL when no row passes. The same substitution adds a NULL element to `array_agg(x)` for each excluded row. Rewriting a model-declared aggregate requires an equivalent rule for that function. |
 
@@ -718,7 +727,7 @@ Query values are rendered as literals through the dialect, never by joining stri
 
 The Trino adapter enables explicit row constructors in Calcite and renders each row node as `ROW(...)`. It represents postfix `AT TIME ZONE` as a distinct operator in the SQL tree so the zone applies to the same operand after rendering, including inside a lambda or a nested row.
 
-The parser bundled with `trinodb/trino:478` produced the same syntax tree for the original expression and the adapter output in all six required cases. On the same engine, all six compiled queries matched their hand-written references in result values, SQL types, and NULLs. [Trino Expression Tests](#trino-expression-tests) · [CI run for the engine comparisons](https://github.com/datastrato/gravitino-ossie-compiler/actions/runs/46398096405).
+The parser bundled with `trinodb/trino:478` produced the same syntax tree for the original expression and the adapter output in the six targeted cases. On the same engine, all six compiled queries matched their hand-written references in result values, SQL types, and NULLs. [Trino Expression Tests](#trino-expression-tests) · [CI run for the engine comparisons](https://github.com/datastrato/gravitino-ossie-compiler/actions/runs/46398096405).
 
 ### Supported Dialects
 
@@ -740,7 +749,7 @@ compiler/
 ├── api/                 # Public interfaces, query, results, diagnostics
 └── internal/
     ├── binding/         # Name resolution, expression selection, components
-    ├── planning/        # Paths, branches, key relations, combination
+    ├── planning/        # Paths, branches, deduplication, combination
     ├── ir/              # Layer 3 semantic plan, relational operations, and Explain
     └── sql/             # Dialect interface and Calcite rendering
         └── trino/       # Trino dialect
@@ -752,6 +761,25 @@ compiler/
 ## Compiler Interfaces
 
 ### Public Interfaces
+
+Java callers pass YAML or JSON text to `OssieModel.parse(String document)`. The method returns a `Result<OssieModel>`. A caller that already has a compiler and query can load and use a model as follows.
+
+```java
+Result<OssieModel> loaded = OssieModel.parse(document);
+if (!loaded.isSuccess()) {
+    System.err.println(loaded.getDiagnostics().get(0).getMessage());
+    return;
+}
+OssieModel model = loaded.getValue();
+Result<CompiledQuery> compiled = compiler.compile(model, query, "trino");
+if (compiled.isSuccess()) {
+    System.out.println(compiled.getValue().getSql());
+} else {
+    for (Diagnostic diagnostic : compiled.getDiagnostics()) {
+        System.err.println(diagnostic.getCode() + " " + diagnostic.getMessage());
+    }
+}
+```
 
 ```java
 public interface SemanticQueryCompiler {
@@ -768,15 +796,15 @@ public interface SemanticQueryCompiler {
 - `OssieModel` carries the declared Ossie version, datasets, fields, metrics, relationships, and metadata used in binding and discovery. A named source identifies a table or view. An inline source carries the SQL query that defines the dataset.
 - `SemanticQuery` holds the dimensions (reference or expression, alias, `USING` relationships), metrics (reference, alias), filter, filter `USING` relationships, `INNER JOIN` relationships, sort keys, limit, offset, and requested extensions.
 - Java callers read `filter_using` through `getFilterUsing()`, `inner_join` through `getInnerJoin()`, and `order_by` through `getOrderBy()`. `SemanticQuery.fromJson(document)` reads the same [query fields](#query-parts) as the CLI's `--query-file`. Serializing a query uses those JSON names as well.
-- `Result<T>` holds either a value or diagnostics. On failure, `getValue()` returns `null` and each diagnostic has a code, a message, and the related query parts and model members.
+- Check `isSuccess()` before reading the value of a `Result<T>`. On success, `getValue()` returns a non-null value and `getDiagnostics()` is empty. On failure, `getValue()` returns `null` and `getDiagnostics()` contains at least one diagnostic with a code, a message, and the related query parts or model members when available.
 - `SemanticQueryCompiler.create()` uses the release's default [path-search limit](#path-search). To retry an interrupted search with more work, create an instance with a larger limit, for example `SemanticQueryCompiler.createWithPathSearchLimit(50_000)`, and repeat the operation on the same model. Each instance uses its configured limit for every call.
 - On successful compilation, `getValue()` returns an immutable `CompiledQuery`. Its `getSql()` method returns the SQL string and `getColumns()` returns a non-null `List<OutputColumn>` describing the [projected outputs](#results).
-- Compile, Explain, and dimension discovery expose version information through `Result.getMetadata()` on both success and failure. `compilerVersion` identifies the compiler build. `ossieVersion` is the input model's declared `version` when available. A future feature with a nonfatal warning can add an optional `warnings` field.
+- Model loading, Compile, Explain, and dimension discovery expose version information through `Result.getMetadata()` on both success and failure. `compilerVersion` identifies the compiler build. `ossieVersion` is the input model's declared `version` when available. A future feature with a nonfatal warning can add an optional `warnings` field.
 - None of the operations runs SQL or needs an engine connection.
 
 #### Model Reuse and Thread Safety
 
-An `OssieModel` is an immutable snapshot. It owns a read-only index of datasets, source names, fields, metrics, and relationships. The compiler builds the index and checks key and relationship references once per snapshot. A caller can pass the same model to `listDimensions`, `compile`, and `explain` to reuse that work. Loading a changed model creates a new snapshot. For a call on a loaded model, the compiler checks the dialect first and reports any structural indexing error before validating the query, following the [diagnostic order](#errors).
+Before `parse` returns a successful result, it validates the document structure, checks key and relationship references, and builds the snapshot's read-only index of datasets, source names, fields, metrics, and relationships. A structural error gives `E_INVALID_MODEL` at load time and identifies the offending document path or member. A successful snapshot is immutable and ready to share across threads from its first use. A caller can pass it to `listDimensions`, `compile`, and `explain`. Loading a changed document creates a new snapshot.
 
 A `SemanticQueryCompiler` instance and an `OssieModel` snapshot can be shared across threads. Each call binds the expressions it uses in its target dialect and keeps its own plan, diagnostics, and [path-search budget](#path-search).
 
@@ -801,13 +829,13 @@ The `semantic-query-compiler` command exposes three query operations.
 
 `compile` and `explain` accept the flags in [Query Parts](#query-parts) and [Extensions](#extensions), or a JSON query file. For example, run `semantic-query-compiler compile --model sales-model.yaml --dialect trino --query-file query.json` with the JSON query above.
 
-All commands exit with `0` on success. Exit code `1` means the compiler returned a diagnostic, such as `E_NAME_NOT_FOUND` for an unknown metric. Exit code `2` covers invalid command-line arguments and files the CLI cannot read or parse. Examples include a missing `--dialect` and a query file containing malformed JSON.
+All commands exit with `0` on success. A structurally invalid model gives `E_INVALID_MODEL` and exit code `1`. A query diagnostic, such as `E_NAME_NOT_FOUND` for an unknown metric, also gives exit code `1`. Invalid arguments, unreadable files, and malformed YAML or JSON give `INVALID_INPUT` and exit code `2`.
 
 On failure, standard output is empty and the CLI writes human-readable diagnostics to standard error by default. With `--diagnostics-format json`, it writes one JSON object to standard error for either failure exit code. The object contains a `diagnostics` array. Each entry has `code` and `message`, with `location` and `member` when available. A missing required option or an unreadable file gives `INVALID_INPUT`.
 
 If a command reports `E_PATH_SEARCH_LIMIT`, rerun it with a larger limit, for example `--path-search-limit 50000`. The option applies to `compile`, `explain`, and `dimensions`. All three use the release default when the option is omitted.
 
-Each CLI invocation loads the Ossie YAML file into its own `OssieModel` snapshot. The CLI ships as an executable JAR with its dependencies and a launcher script, and runs with just a JVM.
+Each CLI invocation reads the YAML or JSON model file and passes its text to `OssieModel.parse`. The CLI ships as an executable JAR with its dependencies and a launcher script, and runs with just a JVM.
 
 ## Alternatives Considered
 
@@ -836,11 +864,11 @@ In the baseline comparison, expressions parsed and formatted by Trino 478 retain
 - [ ] Implement query validation and the error order of [Errors](#errors).
 - [ ] Implement [Model Binding](#model-binding), including name resolution, keys and relationship columns as fields, dataset-scoped metrics, expression selection, function binding, and query sources.
 - [ ] Implement reachability, bounded path search, `USING`, and `--inner-join`.
-- [ ] Implement branch planning, key relations, branch combination, and dimension-only queries.
+- [ ] Implement branch planning with dimension-side lookups and general key relations, branch combination, and dimension-only queries.
 - [ ] Implement sorting, pagination, and the opt-in `cross-dataset-filter` extension. A filter that reads several datasets without the extension gives `E_CROSS_DATASET_FILTER`.
 - [ ] Implement the dialect interface, Calcite rendering, and the Trino dialect; add the Spark test dialect.
 - [ ] Implement Explain and dimension discovery across the requested metrics.
-- [ ] Package the standalone CLI with its Ossie YAML reader, executable JAR, and launcher.
+- [ ] Package the standalone CLI with the shared model loader, executable JAR, and launcher.
 - [ ] Add the golden corpus and differential tests in [Acceptance Tests](#acceptance-tests), generate the rule coverage index in CI, and run the result checks on Trino.
 - [ ] Run the TPC-DS plan checks and execution benchmark in [Performance Tests](#performance-tests).
 - [ ] Write the user documentation.
@@ -895,6 +923,8 @@ When Ossie support changes, update the rule inventory and sync the [upstream Lay
 
 For shared cases, the model supplies equivalent expressions for each target dialect. Run each compile and Explain case through the Java API and the packaged CLI with the same model, query, dialect, and compiler build. This includes inline query sources. Compare each SQL string byte for byte with `expected/<dialect>.sql`, reading it from `CompiledQuery.getSql()` for the Java API. For Explain, compare the logical nodes, model names, and inputs with the tree in `expected/plan.json`. Refresh snapshots explicitly and review their diffs with the compiler change.
 
+For revenue and returns by region, both Explain branches must show a customer lookup and each SQL branch must join distinct customer and region pairs. For the [two-hop sales-by-state case](#performance-tests) with an inner address join, Explain must show a key relation on `store_sales.ss_customer_sk` and the SQL must join sales back to that relation.
+
 Execute the SQL from each successful compilation on a pinned version of each target engine. For the volatile-filter case below, check the counts in every returned row because the set of regions can vary. For all other successful cases, compare the rows with the same independently specified values in `expected/result.csv`. Preserve column order, NULLs, and duplicate rows. Compare paginated rows in order. For sorting alone, check the requested key order and accept any ordering within a tie. For a failure, compare the diagnostic code with the code in `expected/error.json` for that operation, including which error takes precedence when several apply. Phase 1 runs the production suite on Trino.
 
 | Case | Expected result |
@@ -926,17 +956,19 @@ Execute the SQL from each successful compilation on a pinned version of each tar
 | Query JSON and Java names | For revenue by region with the filter `customers.region = 'EAST'`, set `filter_using` and `inner_join` to `["orders_to_customers"]` and `order_by` to `[{"output":"region"}]`. The CLI query file and the equivalent Java `SemanticQuery` compile to identical SQL. Reading and writing the query JSON preserves all three keys and their values. A camelCase spelling of any of these keys gives `E_INVALID_QUERY`. |
 | Sorting and pagination | With region values EAST, NORTH, WEST, and NULL, `--limit 2` returns EAST and NORTH. Adding `--offset 2`, or using that offset alone, returns WEST and NULL. For two regions tied at revenue 300, sorting by revenue descending allows either order. Adding `--limit 1` returns EAST and adding `--offset 1` to that page request returns WEST. A metrics-only query with limit zero or offset one returns no rows. |
 | Non-orderable sort key | Give the source column `tags` the Trino type `MAP(VARCHAR, VARCHAR)` and omit its model `datatype`. Grouping by `tags` returns 100 in revenue for each of `{"channel":"web"}` and `{"channel":"store"}`. Adding only `--order-by "revenue DESC"` sorts solely on revenue and returns both groups in either order. With `--limit 1`, both the unsorted request and the revenue-sorted request compile with `tags` in the final ordering. Trino reports `TYPE_MISMATCH` for that key during SQL analysis. |
+| Pagination with an `Opaque` dimension | Declare `orders.tags` as `Opaque`. Give the store and web groups revenue of 100 each. Compile with `--order-by "revenue DESC" --limit 1` and run the same SQL against both source types. With `ARRAY(VARCHAR)` tags, the first page returns `['store']` and 100. With the map tags above, Trino reports `TYPE_MISMATCH` on `tags`. Removing the limit sorts only on revenue and returns both groups for either source. |
 | Dialect rewrites | With native NULL ordering disabled in a test adapter, ascending NULLs-last order matches the native result. With aggregate `FILTER` disabled, filtered `SUM` still returns the reference value. A filtered `array_agg` with no equivalent rewrite gives `E_SQL_GENERATION` during compilation. |
 | Model binding | A join uses `o_custkey` for the field `customer_id`; composite keys compare every column; a member without a Trino expression gives `E_MISSING_EXPRESSION`. |
 | Model metric references | Give `revenue_per_customer` only the portable expression `CAST(AGG(orders.total_revenue) AS DOUBLE) / COUNT(DISTINCT customers.customer_id)`. On Trino, Compile and Explain give `E_MISSING_EXPRESSION`. Adding the [Trino expression over fields](#metrics-from-several-datasets) yields 162.5 on the same four-customer data. Replacing that Trino expression with the portable formula gives `E_INVALID_MODEL` in Compile and Explain, identifying `orders.total_revenue` as a metric where `revenue_per_customer` requires a field. |
 | Compiled query | Select `customers.region AS area` and `orders.total_revenue AS revenue` in the usage model. `getColumns()` returns `area` (`customers.region`, `String`) followed by `revenue` (`orders.total_revenue`, no declared type). Adding `datatype: Integer` to the metric gives `revenue` the declared type `Integer`. The SQL from `getSql()` and CLI standard output both match the SQL snapshot. |
-| Result versions | Compile, Explain, and dimension discovery report the compiler build and the model's declared Ossie version in `Result.getMetadata()` for a successful request and for a request with an unknown metric. The failed request returns diagnostics and a null value. |
+| Result values and versions | For Compile, Explain, and dimension discovery, a valid request gives `isSuccess() == true`, a non-null value, and empty diagnostics. An unknown metric gives `isSuccess() == false`, a null value, and an `E_NAME_NOT_FOUND` diagnostic. Both outcomes report the compiler build and the model's declared Ossie version in `getMetadata()`. |
+| Model loading | Parse the usage model in YAML and JSON and check that both snapshots produce identical SQL. Change a primary key to an unknown field. The loader returns `E_INVALID_MODEL` identifying the field and the CLI exits with `1` and the same code. Malformed model text gives `INVALID_INPUT` at load time and CLI exit code `2`. |
 | Model reuse | Load the usage model once. With one compiler and the same snapshot, compile revenue by region, explain total returns, discover dimensions for both metrics, and compile a request for an unknown metric. Run these calls serially and concurrently. Both runs reuse the same structural index and produce identical per-call results and diagnostics. |
 | Source names | Given a model declaring `sales.mart.orders`, both the Java API and the CLI generate SQL that references `"sales"."mart"."orders"` on Trino. |
 | Model error precedence | Define a model-scoped `bad_total` with the Trino expression `SUM(amount)`. Compile and Explain succeed for `orders.total_revenue` alone and report `E_INVALID_MODEL` for `bad_total` alone. Requesting both `missing_metric` and `bad_total` in either order gives `E_NAME_NOT_FOUND` for `missing_metric`. |
 | Binding error priority | Select two metrics, one with no Trino expression and one with two. Compile and Explain identify the metric missing a Trino expression in either request order. Pair a metric with malformed Trino SQL with a model-scoped metric that references a field outside every aggregate. Both operations report `E_INVALID_EXPRESSION` before Layer 3 check 10. |
 | Binding error location | Select two metrics that both lack a Trino expression. Compile and Explain name the first requested metric. Swapping the metrics changes which one is named. Repeat with two malformed Trino expressions. When a selected dimension and a selected metric both lack Trino expressions, both operations name the dimension. |
-| Ossie document version | Changing only `version` to a newer label with compatible field semantics produces identical SQL. Adding an unknown property `foo` to the first dataset gives `E_INVALID_MODEL` at `$.datasets[0].foo`. |
+| Ossie document version | Changing only `version` to a newer label with compatible field semantics produces identical SQL. Adding an unknown property `foo` to the first dataset makes loading fail with `E_INVALID_MODEL` at `$.datasets[0].foo`. |
 | Inline query source | The Java API and CLI compile `SELECT * FROM sales.mart.orders` as a derived table. Executing the SQL returns the same rows as the case that references `sales.mart.orders` by name. |
 | Net sales | For the [net sales expression](#function-binding), Explain shows an `orders` sum and a `returns` sum. With order amounts of 100 and 50 and a return of 20, the compiled query returns 130. |
 | Built-in aggregates | `count_if(orders.amount > 0)` and `approx_percentile(orders.amount, 0.95)`, each added to `SUM(returns.amount)`, produce separate orders and returns components. |
@@ -948,13 +980,15 @@ Execute the SQL from each successful compilation on a pinned version of each tar
 
 ### Trino Expression Tests
 
-The Phase 1 golden corpus covers an `ARRAY` constructor, a standalone `ROW(1, 'a')` field expression, `TRY_CAST` on invalid input, `AT TIME ZONE` across midnight, a metric with `SUM(...) FILTER (WHERE ...)`, and a query filter such as `any_match(orders.amounts, x -> x > 0)`. Give the fixture a field named `x` to check that the lambda parameter keeps its local meaning during field binding.
+Collect every Trino field and metric expression in the golden models and every SQL expression in their queries, including filters and computed dimensions. Collect the same inputs from the models and queries generated by each differential seed. Use the parser bundled with the target Trino image to compare the syntax trees of the original expression and the SQL rendered by the adapter. Run the adapter with the compiler's usual quoting of model identifiers and compare before expanding logical fields into physical expressions. If a case deliberately supplies an expression the compiler rejects during parsing, assert the expected diagnostic. Expressions that parse but fail later in binding still receive the tree comparison.
 
-For each case, use the parser bundled in the target Trino image to compare the syntax trees of the original expression and the expression rendered by the adapter. Execute the compiled query and its hand-written reference on that image with the same data and session settings. Phase 1 requires equal expression trees and matching query result values, SQL types, and NULLs for all six forms.
+Six targeted golden cases also check execution on that image. They cover an `ARRAY` constructor, a standalone `ROW(1, 'a')` field expression, `TRY_CAST` on invalid input, `AT TIME ZONE` across midnight, a metric with `SUM(...) FILTER (WHERE ...)`, and a query filter such as `any_match(orders.amounts, x -> x > 0)`. Give the fixture a field named `x` to check that the lambda parameter keeps its local meaning during field binding. Execute each compiled query and its hand-written reference with the same data and session settings. Require matching result values, SQL types, and NULLs.
 
 ### Differential Tests
 
 Phase 1 runs a bounded set of fixed seeds in CI. Generate small models, data, and queries with one or two fact branches, paths of up to two forward steps, simple filters, and `SUM` or `COUNT`. Include duplicate dimension keys, repeated home rows, missing matches, and NULLs.
+
+Exercise both the dimension-side lookup and the general key relation on the same orders grouped by `customers.region` and filtered by `customers.segment`. An order of 100 matches two EAST customer rows with different non-NULL segments. An order of 40 matches a WEST customer with a NULL segment, and an order of 25 has no matching customer. Under `segment IS NOT NULL`, expect only EAST 100. Under `segment IS NULL`, expect WEST 40 and NULL 25. Selecting just one of the two EAST segments must also give EAST 100.
 
 An independent test evaluator reads the generated inputs directly. For each individual home row, enumerate the distinct dimension tuples it matches after filtering and contribute once to each group. Aggregate each branch separately and combine its groups with those of the other branches, treating NULL dimension values as equal. Compare the expected rows with the result of executing the compiled SQL on Trino. On a mismatch, record the seed, model, data, and query, then add the minimized case to the golden corpus.
 
@@ -963,6 +997,8 @@ An independent test evaluator reads the generated inputs directly. For each indi
 Use an Ossie model over a subset of TPC-DS. Keep five baseline queries covering one fact, a two-hop path, two facts sharing a dimension, a selective filter on a fact, and dimensions only. Add a case grouping `store_sales.total` by both `item.i_category` and `customer.c_current_addr_sk` with `store_sales.ss_ticket_number < 1000`. It exercises two independent dimension lookups on one filtered fact. Give each query a hand-written SQL equivalent and check that both return the same rows.
 
 In PR CI, run `EXPLAIN (TYPE DISTRIBUTED)` on the compiled SQL with a pinned Trino version, scale factor, table statistics, and session settings. Record the scan limit for each fact table and the expected join conditions for each case. Fail the check if the plan exceeds a scan limit or introduces an unexpected cross join or filter-only join on a large input.
+
+For the two-hop sales-by-state case on Trino 478, require one `store_sales` scan and two left equi-joins. Run the same query with `--inner-join customer_to_customer_address` to exercise the general key relation. For that case, allow at most two `store_sales` scans and require an equi-join back to sales on the nullable `BIGINT` customer key. Compare each query with its own hand-written reference. Check the null-safe rejoin separately on a small key relation containing both NULL and zero. Each key must match its own group, and duplicate fact rows must contribute separately.
 
 For Phase 1 acceptance, execute both SQL forms on the same stored TPC-DS data with the same resources and session settings. Compare median elapsed time over repeated runs and physical input bytes with per-query limits calibrated against the hand-written SQL. Keep the limits with the cases so changes to SQL generation can be measured again.
 
