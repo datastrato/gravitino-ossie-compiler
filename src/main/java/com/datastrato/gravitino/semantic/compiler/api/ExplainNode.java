@@ -19,6 +19,8 @@ public abstract class ExplainNode {
     DATASET,
     /** One relationship step of a branch, with its join type. */
     JOIN,
+    /** Distinct dimension keys and grouping fields for one first-hop relationship. */
+    DIMENSION_LOOKUP,
     /** The deduplicated join-key relation that counts each home row once. */
     KEY_RELATION,
     /** The row filter applied before aggregation. */
@@ -152,21 +154,69 @@ public abstract class ExplainNode {
       return toDataset;
     }
 
-    /** @return the selected relationship path in model names */
+    /**
+     * @return the selected relationship path in model names
+     */
     public List<String> getPath() {
       return path;
     }
 
-    /** @return dimension output names reading this join */
+    /**
+     * @return dimension output names reading this join
+     */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public List<String> getDimensions() {
       return dimensions;
     }
 
-    /** @return whether the filter reads this join */
+    /**
+     * @return whether the filter reads this join
+     */
     @JsonInclude(JsonInclude.Include.NON_DEFAULT)
     public boolean isFilter() {
       return filter;
+    }
+  }
+
+  /** The distinct tuples joined to the fact rows for one first-hop relationship. */
+  public static final class DimensionLookup extends ExplainNode {
+    private final String relationship;
+    private final List<String> keys;
+    private final List<String> groupingFields;
+
+    /**
+     * @param relationship first-hop relationship from this branch
+     * @param keys model key fields on the dimension side
+     * @param groupingFields model fields retained by this lookup
+     * @param input previous step
+     */
+    public DimensionLookup(
+        String relationship, List<String> keys, List<String> groupingFields, ExplainNode input) {
+      super(Type.DIMENSION_LOOKUP, Collections.singletonList(input));
+      this.relationship = relationship;
+      this.keys = immutable(keys);
+      this.groupingFields = immutable(groupingFields);
+    }
+
+    /**
+     * @return first-hop relationship
+     */
+    public String getRelationship() {
+      return relationship;
+    }
+
+    /**
+     * @return dimension-side model key fields
+     */
+    public List<String> getKeys() {
+      return keys;
+    }
+
+    /**
+     * @return grouping fields retained by the lookup
+     */
+    public List<String> getGroupingFields() {
+      return groupingFields;
     }
   }
 

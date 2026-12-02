@@ -5,9 +5,13 @@ package com.datastrato.gravitino.semantic.compiler.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -28,22 +32,51 @@ class TestOssieModel {
         "nonportable_extensions: [{vendor_name: GRAVITINO, data: {aggregate_functions: {TRINO:"
             + " [geo_mean]}}}]\n";
     for (String form : List.of(old, current)) {
-      OssieModel model = OssieModel.parse(MODEL + form);
+      Result<OssieModel> loaded = OssieModel.parse(MODEL + form);
+      assertTrue(loaded.isSuccess());
+      assertTrue(loaded.getDiagnostics().isEmpty());
+      OssieModel model = loaded.getValue();
       assertEquals("future", model.version());
       assertEquals("SELECT * FROM sales.mart.orders", model.datasets().get(0).source());
       assertEquals("total", model.datasets().get(0).metrics().get(0).name());
       assertEquals(Set.of("GEO_MEAN"), model.aggregateFunctions("trino"));
       assertTrue(model.aggregateFunctions("spark").isEmpty());
     }
-    assertThrows(IllegalArgumentException.class, () -> OssieModel.parse(MODEL + old + current));
+    assertEquals(
+        "E_INVALID_MODEL",
+        OssieModel.parse(MODEL + old + current).getDiagnostics().get(0).getCode());
   }
 
   @Test
   void rejectsUnknownFieldsWithTheirLocation() {
-    assertTrue(
-        assertThrows(IllegalArgumentException.class, () -> OssieModel.parse(MODEL + "    foo: 1\n"))
-            .getMessage()
-            .contains("$.datasets[0].foo"));
+    Result<OssieModel> result = OssieModel.parse(MODEL + "    foo: 1\n");
+    assertFalse(result.isSuccess());
+    assertNull(result.getValue());
+    assertEquals("future", result.getMetadata().getOssieVersion());
+    assertEquals("E_INVALID_MODEL", result.getDiagnostics().get(0).getCode());
+    assertEquals("$.datasets[0].foo", result.getDiagnostics().get(0).getLocation());
+  }
+
+  @Test
+  void validatesReferencesBeforeExposingTheIndexAndDistinguishesMalformedText() throws Exception {
+    for (String document :
+        List.of(MODEL, new ObjectMapper(new YAMLFactory()).readTree(MODEL).toString())) {
+      Result<OssieModel> result = OssieModel.parse(document);
+      assertTrue(result.isSuccess());
+      assertSame(result.getValue().index(), result.getValue().index());
+      assertEquals("future", result.getMetadata().getOssieVersion());
+    }
+    Result<OssieModel> invalid = OssieModel.parse(MODEL + "    primary_key: [missing]\n");
+    assertNull(invalid.getValue());
+    assertEquals("E_INVALID_MODEL", invalid.getDiagnostics().get(0).getCode());
+    assertEquals("orders.missing", invalid.getDiagnostics().get(0).getMember());
+    assertEquals("future", invalid.getMetadata().getOssieVersion());
+    for (String malformed : List.of("", "datasets: [", "{\"version\":")) {
+      Result<OssieModel> result = OssieModel.parse(malformed);
+      assertEquals("INVALID_INPUT", result.getDiagnostics().get(0).getCode());
+      assertNull(result.getValue());
+      assertNull(result.getMetadata().getOssieVersion());
+    }
   }
 
   @Test

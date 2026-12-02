@@ -83,14 +83,14 @@ public final class Result<T> {
   }
 
   /**
-   * @return whether compilation succeeded
+   * @return whether the operation produced a non-null value
    */
   public boolean isSuccess() {
     return value != null;
   }
 
   /**
-   * @return successful value, or null on failure
+   * @return the value on success, or null on failure. Check {@link #isSuccess()} first.
    */
   @Nullable
   public T getValue() {
