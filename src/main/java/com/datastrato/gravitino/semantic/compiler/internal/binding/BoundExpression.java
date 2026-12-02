@@ -17,6 +17,7 @@ import org.apache.calcite.sql.util.SqlShuttle;
 /** Internal expression with resolved model references and expanded physical columns. */
 public final class BoundExpression {
   /**
+   * @param expression bound expression
    * @return qualified columns in encounter order
    */
   public static Set<List<String>> columns(SqlNode expression) {
@@ -35,6 +36,7 @@ public final class BoundExpression {
   }
 
   /**
+   * @param node bound expression
    * @return whether this bound expression can be evaluated before deduplication
    */
   public static boolean deterministic(SqlNode node) {
