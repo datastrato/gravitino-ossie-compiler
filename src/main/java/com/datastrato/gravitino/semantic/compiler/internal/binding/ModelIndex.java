@@ -66,26 +66,10 @@ public final class ModelIndex {
               dataset.name() + "." + metric.name());
         }
       }
-      for (String key : dataset.primaryKey()) {
-        requireField(dataset.name(), key);
-      }
-      for (List<String> key : dataset.uniqueKeys()) {
-        for (String part : key) {
-          requireField(dataset.name(), part);
-        }
-      }
     }
     for (Relationship relationship : model.relationships()) {
       if (relationships.put(relationship.name(), relationship) != null) {
         fail("Duplicate relationship " + relationship.name(), relationship.name());
-      }
-      requireDataset(relationship.from(), "relationship " + relationship.name());
-      requireDataset(relationship.to(), "relationship " + relationship.name());
-      for (String key : relationship.fromColumns()) {
-        requireField(relationship.from(), key);
-      }
-      for (String key : relationship.toColumns()) {
-        requireField(relationship.to(), key);
       }
       outgoing.computeIfAbsent(relationship.from(), name -> new ArrayList<>()).add(relationship);
     }
@@ -162,18 +146,6 @@ public final class ModelIndex {
    */
   public List<Relationship> outgoing(String dataset) {
     return Collections.unmodifiableList(outgoing.getOrDefault(dataset, ImmutableList.of()));
-  }
-
-  private void requireField(String dataset, String name) {
-    if (field(dataset, name) == null) {
-      fail("Unknown key field " + dataset + "." + name, dataset + "." + name);
-    }
-  }
-
-  private void requireDataset(String name, String context) {
-    if (!datasets.containsKey(name)) {
-      fail(context + " references unknown dataset " + name, name);
-    }
   }
 
   private static void fail(String message, String member) {
