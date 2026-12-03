@@ -3,10 +3,12 @@
  */
 package com.datastrato.gravitino.semantic.compiler.internal.binding;
 
+import com.datastrato.gravitino.semantic.compiler.internal.sql.Dialect;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import javax.annotation.Nullable;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlLiteral;
@@ -58,6 +60,7 @@ public final class BoundExpression {
   private final SqlNode semantic;
   private final SqlNode physical;
   private final Set<String> datasets;
+  @Nullable private final String modelText;
 
   /**
    * Creates a bound expression.
@@ -67,9 +70,37 @@ public final class BoundExpression {
    * @param datasets normalized names of referenced datasets, in encounter order
    */
   public BoundExpression(SqlNode semantic, SqlNode physical, Set<String> datasets) {
+    this(semantic, physical, datasets, null);
+  }
+
+  /**
+   * @param semantic parsed expression with model references
+   * @param physical expression after field expansion
+   * @param datasets datasets referenced by the expression
+   * @param modelText selected formula or query expression in the target dialect, if supplied
+   */
+  public BoundExpression(
+      SqlNode semantic, SqlNode physical, Set<String> datasets, @Nullable String modelText) {
     this.semantic = semantic;
     this.physical = physical;
     this.datasets = Collections.unmodifiableSet(new LinkedHashSet<>(datasets));
+    this.modelText = modelText;
+  }
+
+  /**
+   * @param rewritten physical expression after planning
+   * @return the same logical expression with its new physical representation
+   */
+  public BoundExpression withPhysical(SqlNode rewritten) {
+    return new BoundExpression(semantic, rewritten, datasets, modelText);
+  }
+
+  /**
+   * @param dialect target dialect for planner-generated expressions
+   * @return model-level expression text for Explain
+   */
+  public String modelText(Dialect dialect) {
+    return modelText != null ? modelText : dialect.render(semantic);
   }
 
   /**
