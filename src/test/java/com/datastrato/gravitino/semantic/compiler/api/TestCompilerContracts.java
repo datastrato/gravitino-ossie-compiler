@@ -138,6 +138,19 @@ class TestCompilerContracts {
   }
 
   @Test
+  void explanationDistinguishesAnAbsentLimitFromZero() {
+    ObjectMapper mapper = new ObjectMapper();
+    ExplainNode input = new ExplainNode.Dataset("orders");
+    ExplainNode.Limit offsetOnly = new ExplainNode.Limit(null, 5, input);
+    assertNull(offsetOnly.getLimit());
+    assertEquals(5L, offsetOnly.getOffset());
+    assertFalse(mapper.valueToTree(offsetOnly).has("limit"));
+    ExplainNode.Limit zero = new ExplainNode.Limit(0L, 5, input);
+    assertEquals(0L, zero.getLimit());
+    assertEquals(0L, mapper.valueToTree(zero).get("limit").longValue());
+  }
+
+  @Test
   void combineTreeExposesBranchesAndKeys() {
     ExplainNode orders =
         new ExplainNode.Branch(

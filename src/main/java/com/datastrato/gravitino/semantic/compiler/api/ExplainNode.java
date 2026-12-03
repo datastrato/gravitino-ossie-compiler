@@ -342,7 +342,7 @@ public abstract class ExplainNode {
 
     /**
      * @param metric model metric name
-     * @param expression scalar expression over component values
+     * @param expression selected target-dialect formula using model field names
      * @param input previous step
      */
     public Metric(String metric, String expression, ExplainNode input) {
@@ -359,7 +359,7 @@ public abstract class ExplainNode {
     }
 
     /**
-     * @return scalar expression over component values
+     * @return selected target-dialect formula using model field names
      */
     public String getExpression() {
       return expression;
@@ -373,7 +373,7 @@ public abstract class ExplainNode {
 
     /**
      * @param metric model metric name
-     * @param specification window specification in the target dialect
+     * @param specification effective OVER clause in the target dialect
      * @param input previous step
      */
     public Window(String metric, String specification, ExplainNode input) {
@@ -420,24 +420,26 @@ public abstract class ExplainNode {
 
   /** Row offset and limit. */
   public static final class Limit extends ExplainNode {
-    private final long limit;
+    @Nullable private final Long limit;
     private final long offset;
 
     /**
-     * @param limit maximum rows to return
+     * @param limit maximum rows to return, or null for an offset alone
      * @param offset rows to skip
      * @param input previous step
      */
-    public Limit(long limit, long offset, ExplainNode input) {
+    public Limit(@Nullable Long limit, long offset, ExplainNode input) {
       super(Type.LIMIT, Collections.singletonList(input));
       this.limit = limit;
       this.offset = offset;
     }
 
     /**
-     * @return maximum rows
+     * @return maximum rows, or null when the query has no limit
      */
-    public long getLimit() {
+    @Nullable
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public Long getLimit() {
       return limit;
     }
 

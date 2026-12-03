@@ -9,6 +9,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.google.common.collect.ImmutableSet;
 import java.util.Collections;
@@ -18,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 /** Validates standard properties while preserving vendor payloads and the document version. */
 final class OssieModelReader {
@@ -53,6 +55,7 @@ final class OssieModelReader {
     object(root, "$", "version", "name", "datasets", "relationships", "metrics");
     string(root.path("version"), "$.version");
     string(root.path("name"), "$.name");
+    Map<String, Map<String, String>> keyNames = new LinkedHashMap<>();
     each(
         root,
         "datasets",
@@ -61,17 +64,31 @@ final class OssieModelReader {
         (dataset, path) -> {
           object(
               dataset, path, "name", "source", "fields", "metrics", "primary_key", "unique_keys");
-          string(dataset.path("name"), path + ".name");
+          String datasetName = string(dataset.path("name"), path + ".name");
           string(dataset.path("source"), path + ".source");
-          each(dataset, "fields", path, false, (field, at) -> member(field, at, true));
+          Map<String, String> names = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+          keyNames.put(datasetName, names);
+          each(
+              dataset,
+              "fields",
+              path,
+              false,
+              (field, at) -> {
+                member(field, at, true);
+                String name = field.get("name").textValue();
+                names.putIfAbsent(name, name);
+              });
           each(dataset, "metrics", path, false, (metric, at) -> member(metric, at, false));
-          each(dataset, "primary_key", path, false, OssieModelReader::string);
+          if (dataset.has("primary_key")) {
+            resolveKey(
+                dataset.get("primary_key"), path + ".primary_key", false, datasetName, names);
+          }
           each(
               dataset,
               "unique_keys",
               path,
               false,
-              (key, at) -> array(key, at, true, OssieModelReader::string));
+              (key, at) -> resolveKey(key, at, true, datasetName, names));
         });
     each(root, "metrics", "$", false, (metric, path) -> member(metric, path, false));
     each(
@@ -81,11 +98,20 @@ final class OssieModelReader {
         false,
         (rel, path) -> {
           object(rel, path, "name", "from", "to", "from_columns", "to_columns");
-          for (String key : new String[] {"name", "from", "to"}) {
-            string(rel.path(key), path + "." + key);
+          String relationship = string(rel.path("name"), path + ".name");
+          for (String side : new String[] {"from", "to"}) {
+            String dataset = string(rel.path(side), path + "." + side);
+            Map<String, String> names = keyNames.get(dataset);
+            if (names == null) {
+              throw new CompilerFailure(
+                  "E_INVALID_MODEL",
+                  "relationship " + relationship + " references unknown dataset " + dataset,
+                  path + "." + side,
+                  dataset);
+            }
+            String columns = side + "_columns";
+            resolveKey(rel.path(columns), path + "." + columns, true, dataset, names);
           }
-          each(rel, "from_columns", path, true, OssieModelReader::string);
-          each(rel, "to_columns", path, true, OssieModelReader::string);
           if (rel.has("description")) {
             throw invalid(path + ".description", "unsupported property");
           }
@@ -224,6 +250,22 @@ final class OssieModelReader {
       if (!allowed.contains(key)) {
         throw invalid(path + "." + key, "unsupported property");
       }
+    }
+  }
+
+  private static void resolveKey(
+      JsonNode key, String path, boolean nonempty, String dataset, Map<String, String> names) {
+    array(key, path, nonempty, OssieModelReader::string);
+    ArrayNode columns = (ArrayNode) key;
+    for (int i = 0; i < columns.size(); i++) {
+      String name = columns.get(i).textValue();
+      String declared = names.get(name);
+      if (declared == null) {
+        String member = dataset + "." + name;
+        throw new CompilerFailure(
+            "E_INVALID_MODEL", "Unknown key field " + member, path + "[" + i + "]", member);
+      }
+      columns.set(i, declared);
     }
   }
 

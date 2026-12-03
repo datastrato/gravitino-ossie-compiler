@@ -80,6 +80,31 @@ class TestOssieModel {
   }
 
   @Test
+  void resolvesKeyListsToTheirDeclaredFieldNamesAtLoad() {
+    String input =
+        MODEL
+            + "    fields: [{name: Id, expression: {sql: source.customer_key}}]\n"
+            + "    primary_key: [ID]\n    unique_keys: [[id]]\n"
+            + "relationships: [{name: parent, from: orders, to: orders,"
+            + " from_columns: [iD], to_columns: [ID]}]\n";
+    Result<OssieModel> result = OssieModel.parse(input);
+    assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+    OssieModel.Dataset orders = result.getValue().datasets().get(0);
+    OssieModel.Relationship parent = result.getValue().relationships().get(0);
+    assertEquals(List.of("Id"), orders.primaryKey());
+    assertEquals(List.of(List.of("Id")), orders.uniqueKeys());
+    assertEquals(List.of("Id"), parent.fromColumns());
+    assertEquals(List.of("Id"), parent.toColumns());
+    for (String list :
+        List.of("primary_key: [ID]", "unique_keys: [[id]]", "from_columns: [iD]", "to_columns: [ID]")) {
+      Result<OssieModel> invalid =
+          OssieModel.parse(input.replace(list, list.replaceAll("(?i)id", "missing")));
+      assertEquals("E_INVALID_MODEL", invalid.getDiagnostics().get(0).getCode());
+      assertEquals("orders.missing", invalid.getDiagnostics().get(0).getMember());
+    }
+  }
+
+  @Test
   void resultCarriesIndependentBuildAndModelVersions() {
     OutputColumn column = new OutputColumn("area", "customers.region", "String");
     List<OutputColumn> columns = new ArrayList<>(List.of(column));
