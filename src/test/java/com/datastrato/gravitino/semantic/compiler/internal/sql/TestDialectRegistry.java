@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.datastrato.gravitino.semantic.compiler.internal.CompilerFailure;
 import java.util.List;
 import javax.annotation.Nullable;
+import org.apache.calcite.sql.SqlIdentifier;
+import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlNode;
 import org.junit.jupiter.api.Test;
 
@@ -61,6 +63,28 @@ class TestDialectRegistry {
     assertSame(trino, registry.require("TRINO", "dialect"));
     assertSame(trino, registry.require("Trino", "dialect"));
     assertEquals(List.of("TRINO"), registry.names());
+  }
+
+  @Test
+  void parsesNamedSourcesWithoutDroppingCharacters() {
+    Dialect dialect = new StubDialect("test");
+    for (String name : List.of("orders", "order-items", "2024_orders", "select-items", "_a$b")) {
+      SqlIdentifier table = (SqlIdentifier) dialect.parseSource("sales.mart." + name);
+      assertEquals(List.of("sales", "mart", name), table.names);
+    }
+    for (String part : List.of("` order.items `", "\" order.items \"")) {
+      SqlIdentifier table = (SqlIdentifier) dialect.parseSource("sales." + part);
+      assertEquals(List.of("sales", " order.items "), table.names);
+    }
+    assertEquals(
+        List.of("a`b", "c\"d"),
+        ((SqlIdentifier) dialect.parseSource("`a``b`.\"c\"\"d\"")).names);
+    for (String bad : List.of(" orders", "orders ", "sales .orders", "sales. orders",
+        "sales.\"orders\" ", "sales..orders", "sales.", "a/b", "-orders")) {
+      DialectException error = assertThrows(DialectException.class, () -> dialect.parseSource(bad));
+      assertEquals("E_INVALID_MODEL", error.getCode(), bad);
+    }
+    assertEquals(SqlKind.SELECT, dialect.parseSource("  SELECT 1  ").getKind());
   }
 
   @Test

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.annotation.Nullable;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.parser.SqlParserPos;
 
@@ -14,11 +15,12 @@ import org.apache.calcite.sql.parser.SqlParserPos;
 final class OssieSource {
   private static final Pattern PART =
       Pattern.compile(
-          "\\s*(?:\"((?:[^\"]|\"\")+)\"|\u0060((?:[^\u0060]|\u0060\u0060)+)\u0060|([\\p{L}_][\\p{L}\\p{N}_$]*))\\s*");
+          "\"((?:[^\"]|\"\")+)\"|`((?:[^`]|``)+)`|([\\p{L}\\p{Nd}_][\\p{L}\\p{Nd}_$-]*)");
 
   private OssieSource() {}
 
-  static SqlIdentifier identifier(String text) {
+  @Nullable
+  static SqlIdentifier parseIdentifier(String text) {
     Matcher parts = PART.matcher(text);
     List<String> names = new ArrayList<>();
     int next = 0;
@@ -31,7 +33,7 @@ final class OssieSource {
       if (name != null) {
         name = name.replace("\"\"", "\"");
       } else if (parts.group(2) != null) {
-        name = parts.group(2).replace("\u0060\u0060", "\u0060");
+        name = parts.group(2).replace("``", "`");
       } else {
         name = parts.group(3);
       }
@@ -44,7 +46,6 @@ final class OssieSource {
         break;
       }
     }
-    throw new DialectException(
-        "E_INVALID_MODEL", "Invalid table identifier: " + text, "source", null);
+    return null;
   }
 }

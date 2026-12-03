@@ -454,7 +454,7 @@ public final class SemanticPlan {
 
     /**
      * @param metric model metric name
-     * @param expression scalar expression over component values
+     * @param expression selected model formula and its physical expression over component values
      * @param output output column name
      */
     public MetricValue(String metric, BoundExpression expression, String output) {
@@ -471,7 +471,7 @@ public final class SemanticPlan {
     }
 
     /**
-     * @return scalar expression over component values
+     * @return selected model formula and its physical expression over component values
      */
     public BoundExpression getExpression() {
       return expression;
@@ -493,7 +493,7 @@ public final class SemanticPlan {
 
     /**
      * @param metric model metric name
-     * @param window window expression with an OVER clause
+     * @param window window call with the effective OVER clause in model and physical terms
      * @param output output column name
      */
     public WindowStep(String metric, BoundExpression window, String output) {
