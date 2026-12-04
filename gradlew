@@ -139,6 +139,23 @@ location of your Java installation."
     fi
 fi
 
+if [ ! -f "$CLASSPATH" ]; then
+    wrapper_properties=$APP_HOME/gradle/wrapper/gradle-wrapper.properties
+    wrapper_url=$(sed -n 's/^wrapperJarUrl=//p' "$wrapper_properties" | tr -d '\r')
+    wrapper_sha256=$(sed -n 's/^wrapperJarSha256Sum=//p' "$wrapper_properties" | tr -d '\r')
+    wrapper_download=$(mktemp "$CLASSPATH.XXXXXX") || exit 1
+    trap 'rm -f "$wrapper_download"' 0
+    curl --fail --silent --show-error --location --output "$wrapper_download" "$wrapper_url" || exit 1
+    if command -v sha256sum >/dev/null 2>&1; then
+        digest=$(sha256sum < "$wrapper_download") || exit 1
+    else
+        digest=$(shasum -a 256 < "$wrapper_download") || exit 1
+    fi
+    [ "${digest%% *}" = "$wrapper_sha256" ] || die 'Gradle Wrapper JAR checksum mismatch'
+    mv -f "$wrapper_download" "$CLASSPATH" || exit 1
+    trap - 0
+fi
+
 # Increase the maximum file descriptors if we can.
 if ! "$cygwin" && ! "$darwin" && ! "$nonstop" ; then
     case $MAX_FD in #(
