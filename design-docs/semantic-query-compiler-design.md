@@ -891,7 +891,7 @@ In the baseline comparison, expressions parsed and formatted by Trino 478 retain
 - [ ] Implement the dialect interface, Calcite rendering, and the Trino dialect; add the Spark test dialect.
 - [ ] Implement Explain and dimension discovery across the requested metrics.
 - [ ] Package the standalone CLI with the shared model loader, executable JAR, and launcher.
-- [ ] Add the golden corpus and differential tests in [Acceptance Tests](#acceptance-tests), generate the rule coverage index, and run the result checks on Trino.
+- [ ] Add the golden corpus and differential tests in [Acceptance Tests](#acceptance-tests), generate the rule coverage index in CI, and run the result checks on Trino.
 - [ ] Run the TPC-DS plan checks and execution benchmark in [Performance Tests](#performance-tests).
 - [ ] Write the user documentation.
 
@@ -911,7 +911,7 @@ In the baseline comparison, expressions parsed and formatted by Trino 478 retain
 
 ## Acceptance Tests
 
-Run the acceptance tests locally during private development. Each golden case lives in a directory named by its stable ID.
+Each golden case lives in a directory named by its stable ID.
 
 ```text
 golden/
@@ -935,11 +935,11 @@ golden/
 
 Use the [shared dimensions example in Layer 3 Appendix B.1](https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#b1-shared-dimensions) as the first fixture.
 
-**Rule coverage.** Maintain `golden/rules.yaml` from the specification and this design. List each supported Phase 1 rule by a stable ID and each documented Layer 3 or compiler error by its code. Link each entry to its defining section. The golden tests generate an index with one row per entry, including entries with no cases. For each case, add its directory name to the rows listed under `covers` in `case.yaml` and to the row for each code asserted in `expected/error.json`.
+**Rule coverage.** Maintain `golden/rules.yaml` from the specification and this design. List each supported Phase 1 rule by a stable ID and each documented Layer 3 or compiler error by its code. Link each entry to its defining section. CI generates an index with one row per entry, including entries with no cases. For each case, add its directory name to the rows listed under `covers` in `case.yaml` and to the row for each code asserted in `expected/error.json`.
 
 Mark evaluation of portable `AGG(dataset.metric)` as [Later](#later) in the inventory. Its Phase 1 cases cover target-dialect expression selection and name resolution.
 
-The test suite fails if any documented error code has no case or an existing case fails its assertions. It lists supported rules that still lack cases so the suite can grow over several PRs. Phase 1 acceptance requires a passing case for every supported rule and documented error code.
+PR CI fails if any documented error code has no case or an existing case fails its assertions. It lists supported rules that still lack cases so the suite can grow over several PRs. Phase 1 acceptance requires a passing case for every supported rule and documented error code.
 
 When Ossie support changes, update the rule inventory and sync the [upstream Layer 3 cases](https://github.com/apache/ossie/tree/3719487ff2744b207d0cc9bed66f5406f410dc3d/compliance/wide_table/cases) for the affected rules. Record each imported case's upstream ID and source commit in `case.yaml`. For example, importing `e24_ambiguous_path_dimension` and `e25_ambiguous_path_filter` adds both IDs to the `E_AMBIGUOUS_PATH` row.
 
@@ -1013,7 +1013,7 @@ Six targeted golden cases also check execution on that image. They cover an `ARR
 
 ### Differential Tests
 
-Phase 1 runs a bounded set of fixed seeds. Generate small models, data, and queries with one or two fact branches, paths of up to two forward steps, simple filters, and `SUM` or `COUNT`. Include duplicate dimension keys, repeated home rows, missing matches, and NULLs.
+Phase 1 runs a bounded set of fixed seeds in CI. Generate small models, data, and queries with one or two fact branches, paths of up to two forward steps, simple filters, and `SUM` or `COUNT`. Include duplicate dimension keys, repeated home rows, missing matches, and NULLs.
 
 Exercise both the dimension-side lookup and the general key relation on the same orders grouped by `customers.region` and filtered by `customers.segment`. An order of 100 matches two EAST customer rows with different non-NULL segments. An order of 40 matches a WEST customer with a NULL segment, and an order of 25 has no matching customer. Under `segment IS NOT NULL`, expect only EAST 100. Under `segment IS NULL`, expect WEST 40 and NULL 25. Selecting just one of the two EAST segments must also give EAST 100.
 
@@ -1023,7 +1023,7 @@ An independent test evaluator reads the generated inputs directly. For each indi
 
 Use an Ossie model over a subset of TPC-DS. Keep five baseline queries covering one fact, a two-hop path, two facts sharing a dimension, a selective filter on a fact, and dimensions only. Add a case grouping `store_sales.total` by both `item.i_category` and `customer.c_current_addr_sk` with `store_sales.ss_ticket_number < 1000`. It exercises two independent dimension lookups on one filtered fact. Give each query a hand-written SQL equivalent and check that both return the same rows.
 
-Run `EXPLAIN (TYPE DISTRIBUTED)` on the compiled SQL with a pinned Trino version, scale factor, table statistics, and session settings. Record the scan limit for each fact table and the expected join conditions for each case. Fail the check if the plan exceeds a scan limit or introduces an unexpected cross join or filter-only join on a large input.
+In PR CI, run `EXPLAIN (TYPE DISTRIBUTED)` on the compiled SQL with a pinned Trino version, scale factor, table statistics, and session settings. Record the scan limit for each fact table and the expected join conditions for each case. Fail the check if the plan exceeds a scan limit or introduces an unexpected cross join or filter-only join on a large input.
 
 For the two-hop sales-by-state case on Trino 478, require one `store_sales` scan and two left equi-joins. Run the same query with `--inner-join customer_to_customer_address` to exercise the general key relation. For that case, allow at most two `store_sales` scans and require an equi-join back to sales on the nullable `BIGINT` customer key. Compare each query with its own hand-written reference. Check the null-safe rejoin separately on a small key relation containing both NULL and zero. Each key must match its own group, and duplicate fact rows must contribute separately.
 
