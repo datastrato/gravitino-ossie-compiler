@@ -70,7 +70,20 @@ goto fail
 
 set CLASSPATH=%APP_HOME%\gradle\wrapper\gradle-wrapper.jar
 
+if exist "%CLASSPATH%" goto runGradle
+for /f "usebackq tokens=1,* delims==" %%A in ("%APP_HOME%\gradle\wrapper\gradle-wrapper.properties") do (
+    if "%%A"=="wrapperJarUrl" set "WRAPPER_JAR_URL=%%B"
+    if "%%A"=="wrapperJarSha256Sum" set "WRAPPER_JAR_SHA256=%%B"
+)
+powershell.exe -NoProfile -NonInteractive -Command ^
+    "$ErrorActionPreference = 'Stop'; $jar = $env:CLASSPATH; $tmp = $jar + '.' + [guid]::NewGuid().ToString();" ^
+    "try { Invoke-WebRequest -UseBasicParsing -Uri $env:WRAPPER_JAR_URL -OutFile $tmp;" ^
+    "    if ((Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash -ne $env:WRAPPER_JAR_SHA256) { throw 'Gradle Wrapper JAR checksum mismatch' };" ^
+    "    Move-Item -Force -LiteralPath $tmp -Destination $jar" ^
+    "} finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp } }"
+if errorlevel 1 goto fail
 
+:runGradle
 @rem Execute Gradle
 "%JAVA_EXE%" %DEFAULT_JVM_OPTS% %JAVA_OPTS% %GRADLE_OPTS% "-Dorg.gradle.appname=%APP_BASE_NAME%" -classpath "%CLASSPATH%" org.gradle.wrapper.GradleWrapperMain %*
 
