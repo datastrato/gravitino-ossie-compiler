@@ -372,6 +372,8 @@ With `--extension cross-dataset-filter`, a Phase 1 query can filter on fields fr
 
 A query without extensions always has its Layer 3 meaning. A later release adds options only as new optional arguments. Existing queries keep their meaning, and an unknown argument gives `E_INVALID_QUERY` instead of being ignored. For example, letting each metric choose its own date path would be a new option on `--metrics`; queries without it would not change.
 
+Starting with the first non-prerelease version (including `0.x`), changes to the [query JSON](#query-parts) shared by `SemanticQuery.fromJson` and `--query-file` must be additive within each compiler major version. New fields must be optional, and existing fields keep their names, defaults, and meaning so that previously valid queries remain valid after an upgrade. Older releases return `E_INVALID_QUERY` for fields they do not recognize.
+
 ## Query Semantics
 
 The compiler returns the rows that [Layer 3 §5](https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#5-lowering) defines. This section explains those rules starting from the simplest query. The SQL is the shape the compiler generates; the rows it returns are what Layer 3 requires.
