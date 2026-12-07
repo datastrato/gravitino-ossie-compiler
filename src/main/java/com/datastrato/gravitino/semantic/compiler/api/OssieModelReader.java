@@ -19,7 +19,6 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 
 /** Validates standard properties while preserving vendor payloads and the document version. */
 final class OssieModelReader {
@@ -43,7 +42,7 @@ final class OssieModelReader {
   static Result<OssieModel> parse(String input) {
     String version = null;
     try {
-      JsonNode root = read(YAML, input, "$", "INVALID_INPUT");
+      JsonNode root = read(YAML, input, "$", "E_INVALID_INPUT");
       version = root.path("version").textValue();
       return Result.success(model(root), new CompilationMetadata(version));
     } catch (CompilerFailure failure) {
@@ -66,29 +65,18 @@ final class OssieModelReader {
               dataset, path, "name", "source", "fields", "metrics", "primary_key", "unique_keys");
           String datasetName = string(dataset.path("name"), path + ".name");
           string(dataset.path("source"), path + ".source");
-          Map<String, String> names = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-          keyNames.put(datasetName, names);
-          each(
-              dataset,
-              "fields",
-              path,
-              false,
-              (field, at) -> {
-                member(field, at, true);
-                String name = field.get("name").textValue();
-                names.putIfAbsent(name, name);
-              });
-          each(dataset, "metrics", path, false, (metric, at) -> member(metric, at, false));
+          Map<String, String> fieldNames = readDatasetMembers(dataset, datasetName, path);
+          keyNames.put(datasetName, fieldNames);
           if (dataset.has("primary_key")) {
             resolveKey(
-                dataset.get("primary_key"), path + ".primary_key", false, datasetName, names);
+                dataset.get("primary_key"), path + ".primary_key", false, datasetName, fieldNames);
           }
           each(
               dataset,
               "unique_keys",
               path,
               false,
-              (key, at) -> resolveKey(key, at, true, datasetName, names));
+              (key, at) -> resolveKey(key, at, true, datasetName, fieldNames));
         });
     each(root, "metrics", "$", false, (metric, path) -> member(metric, path, false));
     each(
@@ -164,7 +152,44 @@ final class OssieModelReader {
     return new OssieModel(root, functions);
   }
 
-  private static void member(JsonNode member, String path, boolean field) {
+  private static Map<String, String> readDatasetMembers(
+      JsonNode dataset, String datasetName, String path) {
+    Set<String> memberNames = new LinkedHashSet<>();
+    Map<String, String> fieldNames = new LinkedHashMap<>();
+    for (String property : new String[] {"fields", "metrics"}) {
+      boolean isField = "fields".equals(property);
+      each(
+          dataset,
+          property,
+          path,
+          false,
+          (node, at) -> {
+            String name = member(node, at, isField);
+            String normalized = normalizeIdentifier(name);
+            if (!memberNames.add(normalized)) {
+              String qualifiedName = datasetName + "." + name;
+              throw new CompilerFailure(
+                  "E_INVALID_MODEL",
+                  "Duplicate member " + qualifiedName,
+                  at + ".name",
+                  qualifiedName);
+            }
+            if (isField) {
+              fieldNames.put(normalized, name);
+            }
+          });
+    }
+    return fieldNames;
+  }
+
+  private static String normalizeIdentifier(String name) {
+    if (name.length() >= 2 && name.startsWith("\"") && name.endsWith("\"")) {
+      return name.substring(1, name.length() - 1).replace("\"\"", "\"");
+    }
+    return name.toUpperCase(Locale.ROOT);
+  }
+
+  private static String member(JsonNode member, String path, boolean field) {
     if (field) {
       object(member, path, "name", "dimension", "expression", "label", "datatype");
       if (member.has("dimension")) {
@@ -180,7 +205,7 @@ final class OssieModelReader {
     } else {
       object(member, path, "name", "expression", "datatype");
     }
-    string(member.path("name"), path + ".name");
+    String name = string(member.path("name"), path + ".name");
     if (member.has("datatype") && !TYPES.contains(member.get("datatype").asText())) {
       throw invalid(path + ".datatype", "unknown Ossie datatype");
     }
@@ -203,6 +228,7 @@ final class OssieModelReader {
           string(entry.path("dialect"), where + ".dialect");
           string(entry.path("expression"), where + ".expression");
         });
+    return name;
   }
 
   private static void object(JsonNode node, String path, String... allowed) {
@@ -259,7 +285,7 @@ final class OssieModelReader {
     ArrayNode columns = (ArrayNode) key;
     for (int i = 0; i < columns.size(); i++) {
       String name = columns.get(i).textValue();
-      String declared = names.get(name);
+      String declared = names.get(normalizeIdentifier(name));
       if (declared == null) {
         String member = dataset + "." + name;
         throw new CompilerFailure(
