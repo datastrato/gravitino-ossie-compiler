@@ -4,9 +4,9 @@
 package com.datastrato.gravitino.semantic.compiler.api;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.google.common.base.Preconditions;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Objects;
 import java.util.Properties;
 import javax.annotation.Nullable;
 
@@ -42,12 +42,12 @@ public final class CompilationMetadata {
 
   private static String loadVersion() {
     try (InputStream input = CompilationMetadata.class.getResourceAsStream("compiler.properties")) {
-      if (input == null) {
-        throw new IllegalStateException("Missing compiler build metadata");
-      }
+      Preconditions.checkState(input != null, "Missing compiler build metadata");
       Properties properties = new Properties();
       properties.load(input);
-      return Objects.requireNonNull(properties.getProperty("version"), "compiler version");
+      String version = properties.getProperty("version");
+      Preconditions.checkState(version != null, "Missing compiler version in compiler.properties");
+      return version;
     } catch (IOException e) {
       throw new IllegalStateException("Cannot read compiler build metadata", e);
     }

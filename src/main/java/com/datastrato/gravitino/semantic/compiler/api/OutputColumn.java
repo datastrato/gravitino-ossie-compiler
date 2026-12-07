@@ -4,7 +4,7 @@
 package com.datastrato.gravitino.semantic.compiler.api;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import java.util.Objects;
+import com.google.common.base.Preconditions;
 import javax.annotation.Nullable;
 
 /** Metadata for a projected dimension or metric. */
@@ -22,7 +22,8 @@ public final class OutputColumn {
    * @param declaredType type declared by the model
    */
   public OutputColumn(String name, @Nullable String member, @Nullable String declaredType) {
-    this.name = Objects.requireNonNull(name, "name");
+    Preconditions.checkArgument(name != null, "name must not be null");
+    this.name = name;
     this.member = member;
     this.declaredType = declaredType;
   }

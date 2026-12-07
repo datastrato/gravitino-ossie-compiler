@@ -15,10 +15,55 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.cfg.EnumFeature;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 class TestCompilerContracts {
+  @Test
+  void requiredResultArgumentsReportTheParameterName() {
+    assertArgumentError("sql must not be null", () -> new CompiledQuery(null, List.of()));
+    assertArgumentError("columns must not be null", () -> new CompiledQuery("SELECT 1", null));
+    assertArgumentError("name must not be null", () -> new OutputColumn(null, null, null));
+
+    assertArgumentError(
+        "code must not be null", () -> new Diagnostic(null, "Invalid query", "$", null));
+    assertArgumentError(
+        "message must not be null", () -> new Diagnostic("E_INVALID_QUERY", null, "$", null));
+    assertArgumentError(
+        "location must not be null",
+        () -> new Diagnostic("E_INVALID_QUERY", "Invalid query", null, null));
+
+    Diagnostic diagnostic = new Diagnostic("E_INVALID_QUERY", "Invalid query", "$", null);
+    assertArgumentError("value must not be null", () -> Result.success(null));
+    assertArgumentError("diagnostic must not be null", () -> Result.failure(null));
+    assertArgumentError("metadata must not be null", () -> Result.success("ok", null));
+    assertArgumentError("metadata must not be null", () -> Result.failure(diagnostic, null));
+    assertNull(Result.failure(diagnostic).getValue());
+  }
+
+  @Test
+  void dimensionCandidateAllowsAnAbsentPathListAndRejectsNullPaths() {
+    String model =
+        """
+        version: '0.3'
+        name: sales
+        datasets:
+          - name: orders
+            source: orders
+            fields: [{name: id, expression: {sql: source.id}}]
+        """;
+    OssieModel.Member field = OssieModel.parse(model).getValue().datasets().get(0).fields().get(0);
+    assertTrue(new DimensionCandidate("orders", field, null).getPaths().isEmpty());
+    assertArgumentError("dataset must not be null", () -> new DimensionCandidate(null, field, null));
+    assertArgumentError(
+        "field must not be null", () -> new DimensionCandidate("orders", null, null));
+    assertArgumentError(
+        "paths must not contain null",
+        () -> new DimensionCandidate("orders", field, Collections.singletonList(null)));
+  }
+
   @Test
   void queryPreservesInputOrderWithoutRetainingMutableLists() throws Exception {
     List<SemanticQuery.Metric> metrics =
@@ -190,5 +235,9 @@ class TestCompilerContracts {
                 ((ExplainNode.Aggregate) orders.getInputs().get(0)).getInputs().get(0))
             .getFields());
     assertEquals("sales", explanation.getModel());
+  }
+
+  private static void assertArgumentError(String message, Executable call) {
+    assertEquals(message, assertThrows(IllegalArgumentException.class, call).getMessage());
   }
 }

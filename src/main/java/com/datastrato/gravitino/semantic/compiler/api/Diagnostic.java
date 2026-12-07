@@ -3,7 +3,7 @@
  */
 package com.datastrato.gravitino.semantic.compiler.api;
 
-import java.util.Objects;
+import com.google.common.base.Preconditions;
 import javax.annotation.Nullable;
 
 /** A stable compiler failure with an input location and optional model member. */
@@ -22,9 +22,12 @@ public final class Diagnostic {
    * @param member relevant model member, if any
    */
   public Diagnostic(String code, String message, String location, @Nullable String member) {
-    this.code = Objects.requireNonNull(code, "code");
-    this.message = Objects.requireNonNull(message, "message");
-    this.location = Objects.requireNonNull(location, "location");
+    Preconditions.checkArgument(code != null, "code must not be null");
+    Preconditions.checkArgument(message != null, "message must not be null");
+    Preconditions.checkArgument(location != null, "location must not be null");
+    this.code = code;
+    this.message = message;
+    this.location = location;
     this.member = member;
   }
   /**
