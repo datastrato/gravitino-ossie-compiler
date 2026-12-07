@@ -3,10 +3,10 @@
  */
 package com.datastrato.gravitino.semantic.compiler.api;
 
+import com.google.common.base.Preconditions;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 import javax.annotation.Nullable;
 
 /**
@@ -21,7 +21,8 @@ public final class Result<T> {
   private final CompilationMetadata metadata;
 
   private Result(@Nullable T value, List<Diagnostic> diagnostics, CompilationMetadata metadata) {
-    this.metadata = Objects.requireNonNull(metadata, "metadata");
+    Preconditions.checkArgument(metadata != null, "metadata must not be null");
+    this.metadata = metadata;
     this.value = value;
     this.diagnostics = Collections.unmodifiableList(new ArrayList<>(diagnostics));
   }
@@ -46,7 +47,8 @@ public final class Result<T> {
    * @return successful result
    */
   public static <T> Result<T> success(T value, CompilationMetadata metadata) {
-    return new Result<>(Objects.requireNonNull(value, "value"), Collections.emptyList(), metadata);
+    Preconditions.checkArgument(value != null, "value must not be null");
+    return new Result<>(value, Collections.emptyList(), metadata);
   }
 
   /**
@@ -69,10 +71,8 @@ public final class Result<T> {
    * @return failed result
    */
   public static <T> Result<T> failure(Diagnostic diagnostic, CompilationMetadata metadata) {
-    return new Result<>(
-        null,
-        Collections.singletonList(Objects.requireNonNull(diagnostic, "diagnostic")),
-        metadata);
+    Preconditions.checkArgument(diagnostic != null, "diagnostic must not be null");
+    return new Result<>(null, Collections.singletonList(diagnostic), metadata);
   }
 
   /**

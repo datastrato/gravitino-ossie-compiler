@@ -3,10 +3,10 @@
  */
 package com.datastrato.gravitino.semantic.compiler.api;
 
+import com.google.common.base.Preconditions;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 
 /** One executable statement and its columns in SQL projection order. */
 public final class CompiledQuery {
@@ -18,7 +18,9 @@ public final class CompiledQuery {
    * @param columns columns in projection order
    */
   public CompiledQuery(String sql, List<OutputColumn> columns) {
-    this.sql = Objects.requireNonNull(sql, "sql");
+    Preconditions.checkArgument(sql != null, "sql must not be null");
+    Preconditions.checkArgument(columns != null, "columns must not be null");
+    this.sql = sql;
     this.columns = Collections.unmodifiableList(new ArrayList<>(columns));
   }
 

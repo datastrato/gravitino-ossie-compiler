@@ -8,7 +8,6 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 import javax.annotation.Nullable;
 
 /** A node of the Semantic IR tree, described with model names. */
@@ -55,7 +54,7 @@ public abstract class ExplainNode {
   private final List<ExplainNode> inputs;
 
   private ExplainNode(Type type, List<ExplainNode> inputs) {
-    this.type = Objects.requireNonNull(type, "type");
+    this.type = type;
     this.inputs = immutable(inputs);
   }
 
