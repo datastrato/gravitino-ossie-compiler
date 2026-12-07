@@ -73,7 +73,8 @@ class TestOssieModel {
     assertEquals("future", invalid.getMetadata().getOssieVersion());
     for (String malformed : List.of("", "datasets: [", "{\"version\":")) {
       Result<OssieModel> result = OssieModel.parse(malformed);
-      assertEquals("INVALID_INPUT", result.getDiagnostics().get(0).getCode());
+      assertEquals("E_INVALID_INPUT", result.getDiagnostics().get(0).getCode());
+      assertEquals("$", result.getDiagnostics().get(0).getLocation());
       assertNull(result.getValue());
       assertNull(result.getMetadata().getOssieVersion());
     }
@@ -102,6 +103,58 @@ class TestOssieModel {
       assertEquals("E_INVALID_MODEL", invalid.getDiagnostics().get(0).getCode());
       assertEquals("orders.missing", invalid.getDiagnostics().get(0).getMember());
     }
+  }
+
+  @Test
+  void rejectsAmbiguousKeyFieldsInEitherDeclarationOrder() {
+    String id = "{name: id, expression: {sql: source.order_id}}";
+    String upperId = "{name: ID, expression: {sql: source.legacy_id}}";
+    for (String fields : List.of(id + ", " + upperId, upperId + ", " + id)) {
+      String input = MODEL + "    fields: [" + fields + "]\n    primary_key: [ID]\n";
+      Result<OssieModel> result = OssieModel.parse(input);
+      assertFalse(result.isSuccess());
+      Diagnostic error = result.getDiagnostics().get(0);
+      assertEquals("E_INVALID_MODEL", error.getCode());
+      assertEquals("$.datasets[0].fields[1].name", error.getLocation());
+    }
+  }
+
+  @Test
+  void checksFieldAndMetricDeclarationsInTheSameNamespace() {
+    String input = MODEL + "    fields: [{name: '\"TOTAL\"', expression: {sql: source.amount}}]\n";
+    Result<OssieModel> result = OssieModel.parse(input);
+    assertFalse(result.isSuccess());
+    Diagnostic duplicate = result.getDiagnostics().get(0);
+    assertEquals("E_INVALID_MODEL", duplicate.getCode());
+    assertEquals("$.datasets[0].metrics[0].name", duplicate.getLocation());
+    assertEquals("orders.total", duplicate.getMember());
+
+    Result<OssieModel> metricAsKey = OssieModel.parse(MODEL + "    primary_key: [TOTAL]\n");
+    Diagnostic unknownField = metricAsKey.getDiagnostics().get(0);
+    assertEquals("E_INVALID_MODEL", unknownField.getCode());
+    assertEquals("$.datasets[0].primary_key[0]", unknownField.getLocation());
+  }
+
+  @Test
+  void resolvesQuotedKeysToTheFieldWithMatchingCase() {
+    String input =
+        MODEL
+            + "    fields:\n"
+            + "      - {name: id, expression: {sql: source.order_id}}\n"
+            + "      - {name: '\"id\"', expression: {sql: source.legacy_id}}\n"
+            + "      - {name: '\"a\"\"b\"', expression: {sql: source.other_id}}\n"
+            + "    primary_key: ['\"ID\"']\n"
+            + "    unique_keys: [['\"id\"'], ['\"a\"\"b\"']]\n"
+            + "relationships: [{name: parent, from: orders, to: orders,"
+            + " from_columns: ['\"id\"'], to_columns: ['\"ID\"']}]\n";
+    Result<OssieModel> result = OssieModel.parse(input);
+    assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+    OssieModel.Dataset orders = result.getValue().datasets().get(0);
+    OssieModel.Relationship parent = result.getValue().relationships().get(0);
+    assertEquals(List.of("id"), orders.primaryKey());
+    assertEquals(List.of(List.of("\"id\""), List.of("\"a\"\"b\"")), orders.uniqueKeys());
+    assertEquals(List.of("\"id\""), parent.fromColumns());
+    assertEquals(List.of("id"), parent.toColumns());
   }
 
   @Test
