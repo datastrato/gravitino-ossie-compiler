@@ -27,6 +27,7 @@ dependencies {
   api(libs.jackson.annotations)
   api(libs.jackson.databind)
   implementation(libs.jackson.yaml)
+  implementation(libs.calcite.core)
   implementation(libs.guava)
 
   testImplementation(libs.junit.jupiter.api)
