@@ -22,7 +22,8 @@ public final class ModelIndex {
   private final Map<String, String> sources = new LinkedHashMap<>();
   private final Map<String, Dataset> datasets = new LinkedHashMap<>();
   private final Map<String, Map<String, Member>> fields = new LinkedHashMap<>();
-  private final Map<String, Member> metrics = new LinkedHashMap<>();
+  private final Map<String, Map<String, Member>> datasetMetrics = new LinkedHashMap<>();
+  private final Map<String, Member> modelMetrics = new LinkedHashMap<>();
   private final Map<String, Relationship> relationships = new LinkedHashMap<>();
   private final Map<String, List<Relationship>> outgoing = new LinkedHashMap<>();
 
@@ -44,38 +45,49 @@ public final class ModelIndex {
   }
 
   private void build() {
-    for (Dataset dataset : model.datasets()) {
+    List<Dataset> declaredDatasets = model.datasets();
+    for (int i = 0; i < declaredDatasets.size(); i++) {
+      Dataset dataset = declaredDatasets.get(i);
+      String datasetPath = "$.datasets[" + i + "]";
       if (datasets.put(dataset.name(), dataset) != null) {
-        fail("Duplicate dataset " + dataset.name(), dataset.name());
+        throw duplicate("dataset", dataset.name(), datasetPath);
       }
       sources.put(dataset.name(), dataset.source());
-      Map<String, Member> byName = new LinkedHashMap<>();
-      for (Member field : dataset.fields()) {
-        if (byName.put(field.name(), field) != null) {
-          fail(
-              "Duplicate field " + dataset.name() + "." + field.name(),
-              dataset.name() + "." + field.name());
+      Map<String, Member> fieldsByName = new LinkedHashMap<>();
+      List<Member> declaredFields = dataset.fields();
+      for (int j = 0; j < declaredFields.size(); j++) {
+        Member field = declaredFields.get(j);
+        if (fieldsByName.put(Identifiers.normalize(field.name()), field) != null) {
+          throw duplicate(
+              "field", dataset.name() + "." + field.name(), datasetPath + ".fields[" + j + "]");
         }
       }
-      fields.put(dataset.name(), byName);
-      for (Member metric : dataset.metrics()) {
-        if (byName.containsKey(metric.name())
-            || metrics.put(dataset.name() + "." + metric.name(), metric) != null) {
-          fail(
-              "Duplicate member " + dataset.name() + "." + metric.name(),
-              dataset.name() + "." + metric.name());
+      fields.put(dataset.name(), fieldsByName);
+      Map<String, Member> metricsByName = new LinkedHashMap<>();
+      List<Member> declaredMetrics = dataset.metrics();
+      for (int j = 0; j < declaredMetrics.size(); j++) {
+        Member metric = declaredMetrics.get(j);
+        String name = Identifiers.normalize(metric.name());
+        if (fieldsByName.containsKey(name) || metricsByName.put(name, metric) != null) {
+          throw duplicate(
+              "member", dataset.name() + "." + metric.name(), datasetPath + ".metrics[" + j + "]");
         }
       }
+      datasetMetrics.put(dataset.name(), metricsByName);
     }
-    for (Relationship relationship : model.relationships()) {
+    List<Relationship> declaredRelationships = model.relationships();
+    for (int i = 0; i < declaredRelationships.size(); i++) {
+      Relationship relationship = declaredRelationships.get(i);
       if (relationships.put(relationship.name(), relationship) != null) {
-        fail("Duplicate relationship " + relationship.name(), relationship.name());
+        throw duplicate("relationship", relationship.name(), "$.relationships[" + i + "]");
       }
       outgoing.computeIfAbsent(relationship.from(), name -> new ArrayList<>()).add(relationship);
     }
-    for (Member metric : model.metrics()) {
-      if (metrics.put(metric.name(), metric) != null) {
-        fail("Duplicate metric " + metric.name(), metric.name());
+    List<Member> declaredMetrics = model.metrics();
+    for (int i = 0; i < declaredMetrics.size(); i++) {
+      Member metric = declaredMetrics.get(i);
+      if (modelMetrics.put(metric.name(), metric) != null) {
+        throw duplicate("metric", metric.name(), "$.metrics[" + i + "]");
       }
     }
   }
@@ -108,14 +120,32 @@ public final class ModelIndex {
   /**
    * Looks up a field.
    *
-   * @param dataset model dataset name
-   * @param name model field name
+   * @param dataset dataset name as declared in the model
+   * @param name field identifier to resolve within the dataset
    * @return field, or null
    */
   @Nullable
   public Member field(String dataset, String name) {
-    Map<String, Member> byName = fields.get(dataset);
-    return byName == null ? null : byName.get(name);
+    return datasetMember(fields, dataset, name);
+  }
+
+  /**
+   * Looks up a dataset-scoped metric.
+   *
+   * @param dataset dataset name as declared in the model
+   * @param name metric identifier to resolve within the dataset
+   * @return metric, or null
+   */
+  @Nullable
+  public Member datasetMetric(String dataset, String name) {
+    return datasetMember(datasetMetrics, dataset, name);
+  }
+
+  @Nullable
+  private static Member datasetMember(
+      Map<String, Map<String, Member>> members, String dataset, String name) {
+    Map<String, Member> byName = members.get(dataset);
+    return byName == null || name == null ? null : byName.get(Identifiers.normalize(name));
   }
 
   /**
@@ -126,7 +156,7 @@ public final class ModelIndex {
    */
   @Nullable
   public Member metric(String name) {
-    return metrics.get(name);
+    return modelMetrics.get(name);
   }
 
   /**
@@ -148,7 +178,8 @@ public final class ModelIndex {
     return Collections.unmodifiableList(outgoing.getOrDefault(dataset, ImmutableList.of()));
   }
 
-  private static void fail(String message, String member) {
-    throw new CompilerFailure("E_INVALID_MODEL", message, "model", member);
+  private static CompilerFailure duplicate(String kind, String member, String declarationPath) {
+    return new CompilerFailure(
+        "E_INVALID_MODEL", "Duplicate " + kind + " " + member, declarationPath + ".name", member);
   }
 }

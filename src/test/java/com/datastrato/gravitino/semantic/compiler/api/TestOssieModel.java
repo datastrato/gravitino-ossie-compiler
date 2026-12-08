@@ -119,6 +119,7 @@ class TestOssieModel {
     assertEquals(List.of(List.of("Id")), orders.uniqueKeys());
     assertEquals(List.of("Id"), parent.fromColumns());
     assertEquals(List.of("Id"), parent.toColumns());
+    assertEquals("Id", result.getValue().index().field("orders", "ID").name());
     for (String list :
         List.of("primary_key: [ID]", "unique_keys: [[id]]", "from_columns: [iD]", "to_columns: [ID]")) {
       Result<OssieModel> invalid =
@@ -126,6 +127,43 @@ class TestOssieModel {
       assertEquals("E_INVALID_MODEL", invalid.getDiagnostics().get(0).getCode());
       assertEquals("orders.missing", invalid.getDiagnostics().get(0).getMember());
     }
+  }
+
+  @Test
+  void rejectsRepeatedResolvedFieldsWithinOneKey() {
+    String dataset = MODEL + "    fields: [{name: Id, expression: {sql: id}}]\n";
+    for (String repeated : List.of("Id", "ID", "'\"ID\"'")) {
+      String fields = "[Id, " + repeated + "]";
+      assertRepeatedKeyAt(dataset + "    primary_key: " + fields, "$.datasets[0].primary_key[1]");
+      assertRepeatedKeyAt(
+          dataset + "    unique_keys: [[Id], " + fields + "]", "$.datasets[0].unique_keys[1][1]");
+    }
+  }
+
+  private static void assertRepeatedKeyAt(String document, String location) {
+    Result<OssieModel> loaded = OssieModel.parse(document);
+    assertFalse(loaded.isSuccess());
+    Diagnostic error = loaded.getDiagnostics().get(0);
+    assertEquals("E_INVALID_MODEL", error.getCode());
+    assertEquals(location, error.getLocation());
+    assertEquals("orders.Id", error.getMember());
+  }
+
+  @Test
+  void allowsOverlappingKeyDeclarationsAndRepeatedRelationshipColumns() {
+    String input =
+        MODEL
+            + "    fields: [{name: id, expression: {sql: id}},"
+            + " {name: seq, expression: {sql: seq}}]\n"
+            + "    primary_key: [id, seq]\n    unique_keys: [[id], [ID]]\n"
+            + "relationships: [{name: parent, from: orders, to: orders,"
+            + " from_columns: [id, ID], to_columns: [id, seq]}]\n";
+    Result<OssieModel> result = OssieModel.parse(input);
+    assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+    OssieModel.Dataset orders = result.getValue().datasets().get(0);
+    assertEquals(List.of("id", "seq"), orders.primaryKey());
+    assertEquals(List.of(List.of("id"), List.of("id")), orders.uniqueKeys());
+    assertEquals(List.of("id", "id"), result.getValue().relationships().get(0).fromColumns());
   }
 
   @Test
@@ -168,15 +206,38 @@ class TestOssieModel {
   }
 
   @Test
+  void looksUpModelAndDatasetMetricsInTheirOwnScopes() {
+    String dataset = MODEL + "    fields: [{name: amount, expression: {sql: amount}}]\n";
+    Result<OssieModel> datasetOnly = OssieModel.parse(dataset);
+    assertTrue(datasetOnly.isSuccess(), datasetOnly.getDiagnostics().toString());
+    assertNull(datasetOnly.getValue().index().metric("orders.total"));
+
+    Result<OssieModel> both =
+        OssieModel.parse(
+            dataset + "metrics: [{name: orders.total, expression: {sql: 'MAX(orders.amount)'}}]\n");
+    assertTrue(both.isSuccess(), both.getDiagnostics().toString());
+    ModelIndex index = both.getValue().index();
+    OssieModel.Member datasetMetric = index.datasetMetric("orders", "TOTAL");
+    OssieModel.Member modelMetric = index.metric("orders.total");
+    assertEquals("SUM(amount)", datasetMetric.document().at("/expression/sql").textValue());
+    assertEquals("MAX(orders.amount)", modelMetric.document().at("/expression/sql").textValue());
+  }
+
+  @Test
   void rejectsExactDuplicateDatasetRelationshipAndModelMetricNames() {
-    for (String name : List.of("orders", "parent", "total")) {
-      String duplicate = MODEL_WITH_CASE_VARIANTS.replace(name.toUpperCase(Locale.ROOT), name);
-      Result<OssieModel> result = OssieModel.parse(duplicate);
-      assertFalse(result.isSuccess(), name);
-      Diagnostic error = result.getDiagnostics().get(0);
-      assertEquals("E_INVALID_MODEL", error.getCode());
-      assertEquals(name, error.getMember());
-    }
+    assertDuplicateNameAt("orders", "$.datasets[1].name");
+    assertDuplicateNameAt("parent", "$.relationships[1].name");
+    assertDuplicateNameAt("total", "$.metrics[1].name");
+  }
+
+  private static void assertDuplicateNameAt(String name, String location) {
+    String duplicate = MODEL_WITH_CASE_VARIANTS.replace(name.toUpperCase(Locale.ROOT), name);
+    Result<OssieModel> result = OssieModel.parse(duplicate);
+    assertFalse(result.isSuccess(), name);
+    Diagnostic error = result.getDiagnostics().get(0);
+    assertEquals("E_INVALID_MODEL", error.getCode());
+    assertEquals(name, error.getMember());
+    assertEquals(location, error.getLocation());
   }
 
   @Test
@@ -210,7 +271,7 @@ class TestOssieModel {
   }
 
   @Test
-  void resolvesQuotedKeysToTheFieldWithMatchingCase() {
+  void resolvesQuotedFieldNamesInKeysAndIndexLookups() {
     String input =
         MODEL
             + "    fields:\n"
@@ -218,7 +279,7 @@ class TestOssieModel {
             + "      - {name: '\"id\"', expression: {sql: source.legacy_id}}\n"
             + "      - {name: '\"a\"\"b\"', expression: {sql: source.other_id}}\n"
             + "    primary_key: ['\"ID\"']\n"
-            + "    unique_keys: [['\"id\"'], ['\"a\"\"b\"']]\n"
+            + "    unique_keys: [['\"id\"', id], ['\"a\"\"b\"']]\n"
             + "relationships: [{name: parent, from: orders, to: orders,"
             + " from_columns: ['\"id\"'], to_columns: ['\"ID\"']}]\n";
     Result<OssieModel> result = OssieModel.parse(input);
@@ -226,9 +287,16 @@ class TestOssieModel {
     OssieModel.Dataset orders = result.getValue().datasets().get(0);
     OssieModel.Relationship parent = result.getValue().relationships().get(0);
     assertEquals(List.of("id"), orders.primaryKey());
-    assertEquals(List.of(List.of("\"id\""), List.of("\"a\"\"b\"")), orders.uniqueKeys());
+    assertEquals(List.of(List.of("\"id\"", "id"), List.of("\"a\"\"b\"")), orders.uniqueKeys());
     assertEquals(List.of("\"id\""), parent.fromColumns());
     assertEquals(List.of("id"), parent.toColumns());
+    ModelIndex index = result.getValue().index();
+    for (String reference : List.of("id", "ID", "\"ID\"")) {
+      assertEquals("id", index.field("orders", reference).name(), reference);
+    }
+    assertEquals("\"id\"", index.field("orders", "\"id\"").name());
+    assertEquals("\"a\"\"b\"", index.field("orders", "\"a\"\"b\"").name());
+    assertNull(index.field("orders", "\"Id\""));
   }
 
   @Test
