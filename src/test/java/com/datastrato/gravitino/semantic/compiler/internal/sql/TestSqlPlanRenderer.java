@@ -4,6 +4,7 @@
 package com.datastrato.gravitino.semantic.compiler.internal.sql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,7 +13,13 @@ import com.datastrato.gravitino.semantic.compiler.internal.binding.BoundExpressi
 import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.trino.TrinoDialect;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlSelect;
@@ -20,6 +27,9 @@ import org.apache.calcite.sql.dialect.TrinoSqlDialect;
 import org.junit.jupiter.api.Test;
 
 class TestSqlPlanRenderer {
+
+  private static final String NULL_SAFE_REGION_JOIN =
+      "customers.region_id IS NOT DISTINCT FROM regions.id";
 
   private static BoundExpression bound(String text) {
     SqlNode node = TrinoDialect.INSTANCE.parseExpression(text, "test");
@@ -128,6 +138,76 @@ class TestSqlPlanRenderer {
         false);
   }
 
+  private static SemanticPlan.Branch revenueByRegion(String customerJoin, String regionPredicate) {
+    SemanticPlan.JoinStep customers =
+        new SemanticPlan.JoinStep(
+            List.of("orders_to_customers"),
+            "orders",
+            "customers",
+            customerJoin,
+            "customers",
+            bound("orders.customer_id = customers.id"),
+            List.of(),
+            false);
+    SemanticPlan.JoinStep regions =
+        new SemanticPlan.JoinStep(
+            List.of("orders_to_customers", "customers_to_regions"),
+            "customers",
+            "regions",
+            "LEFT",
+            "regions",
+            bound(regionPredicate),
+            List.of("region"),
+            false);
+    return new SemanticPlan.Branch(
+        "orders",
+        List.of(customers, regions),
+        new SemanticPlan.KeyRelation(List.of("orders.customer_id")),
+        null,
+        List.of(new SemanticPlan.Component("c0", bound("SUM(orders.amount)"))),
+        List.of(new SemanticPlan.DimensionValue("region", bound("regions.label"))),
+        false);
+  }
+
+  @Test
+  void aMissingCustomerCanMatchARegionWithANullId() throws SQLException {
+    SemanticPlan plan =
+        new SemanticPlan(
+            List.of(revenueByRegion("LEFT", NULL_SAFE_REGION_JOIN)),
+            List.of("region"),
+            List.of(new SemanticPlan.MetricValue("revenue", bound("c0"), "revenue")),
+            List.of(),
+            List.of(),
+            null,
+            null,
+            List.of("region", "revenue"));
+    Map<String, String> sources =
+        Map.of(
+            "orders", "SELECT 99 AS customer_id, 100 AS amount",
+            "customers", "SELECT 1 AS id, 7 AS region_id",
+            "regions", "SELECT CAST(NULL AS INTEGER) AS id, 'Unassigned' AS label");
+    SqlPlanRenderer renderer = new SqlPlanRenderer(TrinoDialect.INSTANCE, sources);
+    String sql = TrinoDialect.INSTANCE.renderQuery(renderer.render(plan));
+    try (Connection connection = DriverManager.getConnection("jdbc:calcite:");
+        Statement statement = connection.createStatement();
+        ResultSet rows = statement.executeQuery(sql.substring(0, sql.length() - 1))) {
+      assertTrue(rows.next());
+      assertEquals("Unassigned", rows.getString("region"));
+      assertEquals(100, rows.getInt("revenue"));
+      assertFalse(rows.next());
+    }
+  }
+
+  @Test
+  void keepsTwoHopLookupsWhenTheJoinOrderPreservesMatches() {
+    assertEquals(
+        1, revenueByRegion("LEFT", "customers.region_id = regions.id").getLookups().size());
+    assertEquals(1, revenueByRegion("INNER", NULL_SAFE_REGION_JOIN).getLookups().size());
+    String predicate =
+        NULL_SAFE_REGION_JOIN + " AND COALESCE(regions.id, -1) = customers.region_id";
+    assertEquals(1, revenueByRegion("LEFT", predicate).getLookups().size());
+  }
+
   @Test
   void combinesGroupedBranchesAndReadsEachDimensionLookupOnce() {
     SemanticPlan.Branch orders =
@@ -189,13 +269,15 @@ class TestSqlPlanRenderer {
 
   @Test
   void rendersMetricsOnlyBranchesAsCrossJoin() {
+    BoundExpression revenue = bound("SUM(orders.amount)");
+    BoundExpression returnedAmount = bound("SUM(\"returns\".amount)");
     SemanticPlan.Branch orders =
         new SemanticPlan.Branch(
             "orders",
             List.of(),
             null,
             null,
-            List.of(new SemanticPlan.Component("total_revenue", bound("SUM(amount)"))),
+            List.of(new SemanticPlan.Component("c0", revenue)),
             List.of(),
             false);
     SemanticPlan.Branch returns =
@@ -204,14 +286,22 @@ class TestSqlPlanRenderer {
             List.of(),
             null,
             null,
-            List.of(new SemanticPlan.Component("total_returns", bound("SUM(amount)"))),
+            List.of(new SemanticPlan.Component("c1", returnedAmount)),
             List.of(),
             false);
     SemanticPlan plan =
         new SemanticPlan(
             List.of(orders, returns),
             List.of(),
-            List.of(),
+            List.of(
+                new SemanticPlan.MetricValue(
+                    "total_revenue",
+                    revenue.withPhysical(CalciteSqlBuilder.identifier("c0")),
+                    "total_revenue"),
+                new SemanticPlan.MetricValue(
+                    "total_returns",
+                    returnedAmount.withPhysical(CalciteSqlBuilder.identifier("c1")),
+                    "total_returns")),
             List.of(),
             List.of(),
             null,
@@ -222,6 +312,9 @@ class TestSqlPlanRenderer {
         CalciteSqlBuilder.render(
             new SqlPlanRenderer(TrinoDialect.INSTANCE).render(plan), TrinoSqlDialect.DEFAULT);
 
-    assertTrue(sql.toLowerCase().contains("cross join"), sql.toLowerCase());
+    assertTrue(
+        sql.startsWith("SELECT \"c0\" AS \"total_revenue\", \"c1\" AS \"total_returns\"\nFROM "),
+        sql);
+    assertTrue(sql.contains("CROSS JOIN"), sql);
   }
 }

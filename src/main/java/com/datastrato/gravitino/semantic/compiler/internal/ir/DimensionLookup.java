@@ -63,15 +63,21 @@ public final class DimensionLookup {
     Map<String, String> roots = new LinkedHashMap<>();
     for (JoinStep step : joins) {
       String root = roots.get(step.getParentAlias());
+      SqlNode condition = step.getCondition().getPhysical();
       if (root == null) {
-        if (!keyEqualities(
-            step.getCondition().getPhysical(), step.getParentAlias(), step.getAlias())) {
+        if (!keyEqualities(condition, step.getParentAlias(), step.getAlias())) {
           return Collections.emptyList();
         }
         root = step.getAlias();
         subtrees.put(root, new ArrayList<>());
-      } else if (!"LEFT".equals(step.getJoinType())) {
-        return Collections.emptyList();
+      } else {
+        JoinStep first = subtrees.get(root).get(0);
+        // When the first LEFT JOIN misses, later steps still see a NULL-extended parent.
+        if (!"LEFT".equals(step.getJoinType())
+            || ("LEFT".equals(first.getJoinType())
+                && !rejectsMissingParent(condition, step.getParentAlias()))) {
+          return Collections.emptyList();
+        }
       }
       roots.put(step.getAlias(), root);
       subtrees.get(root).add(step);
@@ -119,6 +125,20 @@ public final class DimensionLookup {
               root.equals(filterRoot)));
     }
     return ImmutableList.copyOf(result);
+  }
+
+  /** A required equality on a parent column prevents a NULL-extended row from matching. */
+  private static boolean rejectsMissingParent(SqlNode node, String parent) {
+    if (!(node instanceof SqlCall)) {
+      return false;
+    }
+    SqlCall call = (SqlCall) node;
+    if (call.getKind() == SqlKind.AND) {
+      return rejectsMissingParent(call.operand(0), parent)
+          || rejectsMissingParent(call.operand(1), parent);
+    }
+    return call.getKind() == SqlKind.EQUALS
+        && (columnOf(call.operand(0), parent) || columnOf(call.operand(1), parent));
   }
 
   /** Whether a relationship compares only ordinary columns from its parent and child. */
