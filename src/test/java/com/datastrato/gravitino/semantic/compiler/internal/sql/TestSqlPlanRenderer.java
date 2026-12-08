@@ -327,6 +327,56 @@ class TestSqlPlanRenderer {
   }
 
   @Test
+  void evaluatesAnExpandedVolatileDimensionOnJoinedOrdersWithoutAFilter() {
+    SqlNode expanded =
+        bound("CASE WHEN rand() < 0.5 THEN customers.region ELSE 'Other' END").getPhysical();
+    BoundExpression dimension = bound("customers.sampled_region").withPhysical(expanded);
+    SemanticPlan plan =
+        orderCounts(
+            bound("orders.customer_id = customers.id"),
+            null,
+            List.of(new SemanticPlan.DimensionValue("bucket", dimension)));
+
+    SqlSelect matches = assertJoinsNumberedOrders(plan);
+    SqlCall bucket = (SqlCall) matches.getSelectList().get(matches.getSelectList().size() - 1);
+    assertEquals(expanded.toString(), bucket.operand(0).toString());
+    assertEquals("bucket", ((SqlIdentifier) bucket.operand(1)).getSimple());
+    assertNull(matches.getWhere());
+  }
+
+  @Test
+  void groupsSingleTableOrdersByTheProjectedVolatileDimension() {
+    BoundExpression bucket = bound("CASE WHEN rand() < 0.5 THEN orders.customer_id ELSE -1 END");
+    SemanticPlan.Branch branch =
+        new SemanticPlan.Branch(
+            "orders",
+            List.of(),
+            null,
+            null,
+            List.of(new SemanticPlan.Component("c0", bound("COUNT(*)"))),
+            List.of(
+                new SemanticPlan.DimensionValue("customer_id", bound("orders.customer_id")),
+                new SemanticPlan.DimensionValue("bucket", bucket)),
+            false);
+    SemanticPlan plan =
+        new SemanticPlan(
+            List.of(branch),
+            branch.getGroupBy(),
+            List.of(new SemanticPlan.MetricValue("order_count", bound("c0"), "order_count")),
+            List.of(),
+            List.of(),
+            null,
+            null,
+            List.of("customer_id", "bucket", "order_count"));
+
+    SqlSelect result = (SqlSelect) new SqlPlanRenderer(TrinoDialect.INSTANCE).render(plan);
+    SqlSelect grouped = ((SqlCall) result.getFrom()).operand(0);
+    SqlCall projected = (SqlCall) grouped.getSelectList().get(1);
+    assertEquals(bucket.getPhysical().toString(), projected.operand(0).toString());
+    assertEquals("2", grouped.getGroup().get(1).toString());
+  }
+
+  @Test
   void numberedOrdersProvideColumnsUsedOnlyByAHomeFilter() {
     BoundExpression filter = bound("orders.paid", "orders");
     SemanticPlan plan =

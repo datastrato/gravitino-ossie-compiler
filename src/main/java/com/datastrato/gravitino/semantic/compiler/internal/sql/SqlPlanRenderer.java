@@ -273,8 +273,12 @@ public final class SqlPlanRenderer {
       rows = joinSteps(rows, branch.getJoins());
       for (DimensionValue dimension : branch.getDimensions()) {
         SqlNode expression = dimension.getExpression().getPhysical();
-        grouping.add(expression);
         columns.add(aliased(expression, dimension.getOutput()));
+        // Group by the projected value when repeating a dimension could evaluate it again.
+        grouping.add(
+            branch.requiresOriginalRows()
+                ? SqlLiteral.createExactNumeric(Integer.toString(columns.size()), POS)
+                : expression);
       }
     } else {
       boolean joinedFilter = branch.getJoinedFilter() != null;

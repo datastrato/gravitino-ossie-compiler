@@ -161,7 +161,10 @@ public final class SemanticPlan {
           (joinedFilter != null && !BoundExpression.deterministic(joinedFilter.getPhysical()))
               || this.joins.stream()
                   .anyMatch(
-                      step -> !BoundExpression.deterministic(step.getCondition().getPhysical()));
+                      step -> !BoundExpression.deterministic(step.getCondition().getPhysical()))
+              || dimensions.stream()
+                  .anyMatch(
+                      dim -> !BoundExpression.deterministic(dim.getExpression().getPhysical()));
       this.lookups =
           requiresOriginalRows
               ? Collections.emptyList()
@@ -252,7 +255,8 @@ public final class SemanticPlan {
     }
 
     /**
-     * @return whether a join condition or joined filter can vary between rows with the same keys
+     * @return whether a join condition, joined filter, or grouping dimension can vary between rows
+     *     with the same keys
      */
     public boolean requiresOriginalRows() {
       return requiresOriginalRows;
