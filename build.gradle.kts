@@ -44,7 +44,7 @@ tasks.processResources {
 }
 
 tasks.jar {
-  from(files("LICENSE", "LICENSE-ENTERPRISE")) { into("META-INF") }
+  from("LICENSE") { into("META-INF") }
 }
 
 publishing {
