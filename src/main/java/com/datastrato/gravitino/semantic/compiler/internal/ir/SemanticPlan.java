@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javax.annotation.Nullable;
-import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlNode;
 
 /**
@@ -173,7 +172,7 @@ public final class SemanticPlan {
           requiresOriginalRows
               ? Collections.emptyList()
               : DimensionLookup.plan(this.joins, dimensions, joinedFilter);
-      this.keyRelation = !requiresOriginalRows && lookups.isEmpty() ? keyRelation : null;
+      this.keyRelation = !anchor && lookups.isEmpty() ? keyRelation : null;
       this.components = immutable(components);
       this.dimensions = immutable(dimensions);
       this.anchor = anchor;
@@ -232,7 +231,7 @@ public final class SemanticPlan {
     }
 
     /**
-     * @return the general key relation when the branch uses one
+     * @return model-level inputs to general deduplication, when supplied by the planner
      */
     @Nullable
     public KeyRelation getKeyRelation() {
@@ -267,15 +266,14 @@ public final class SemanticPlan {
     }
 
     /**
-     * An inline query may sample rows or generate different keys on each scan. Dimension lookups
-     * already read the home once, but a general key relation would read the query twice.
+     * A named source can be a view that samples or computes new keys on every read. When a
+     * dimension lookup cannot preserve the joins, count each original fact once per result group
+     * without reading it again. A dimension-only anchor already selects distinct result tuples.
      *
-     * @param homeSource parsed home table name or inline query
-     * @return whether this source requires a single scan of the original rows
+     * @return whether to deduplicate joined matches by source row and projected dimensions
      */
-    public boolean requiresOriginalRows(SqlNode homeSource) {
-      return requiresOriginalRows
-          || (!joins.isEmpty() && lookups.isEmpty() && !(homeSource instanceof SqlIdentifier));
+    public boolean deduplicatesSourceRows() {
+      return !anchor && !joins.isEmpty() && lookups.isEmpty();
     }
 
     /**

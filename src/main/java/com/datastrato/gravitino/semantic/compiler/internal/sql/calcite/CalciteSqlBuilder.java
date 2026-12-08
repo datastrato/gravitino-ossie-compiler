@@ -24,7 +24,8 @@ public final class CalciteSqlBuilder {
    * @return qualified identifier
    */
   public static SqlIdentifier identifier(String... parts) {
-    return new SqlIdentifier(Arrays.asList(parts), POS);
+    // An output or relation named CURRENT_DATE is an identifier even when it has only one part.
+    return new SqlIdentifier(Arrays.asList(parts), SqlParserPos.QUOTED_ZERO);
   }
 
   /**

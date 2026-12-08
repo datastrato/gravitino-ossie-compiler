@@ -268,10 +268,7 @@ public final class SqlPlanRenderer {
 
   private SqlNode branchSelect(Branch branch) {
     String home = branch.getHomeDataset();
-    SqlNode homeSource = sourceNode(home);
-    BoundRelation rows = BoundRelation.of(homeSource).as(home);
-    boolean originalRows = branch.requiresOriginalRows(homeSource);
-    String keyRelationAlias = availableAlias(KEY_RELATION_ALIAS, Collections.singletonList(home));
+    BoundRelation rows = source(home);
     SqlNode filter = branch.getFilter() == null ? null : branch.getFilter().getPhysical();
     List<SqlNode> columns = new ArrayList<>();
     List<SqlNode> grouping = new ArrayList<>();
@@ -302,77 +299,19 @@ public final class SqlPlanRenderer {
       } else if (filter != null && !outerFields.isEmpty()) {
         filter = mapIdentifiers(filter, field -> outerFields.getOrDefault(field.names, field));
       }
-    } else if (branch.getJoins().isEmpty() || (branch.isAnchor() && originalRows)) {
+    } else if (!branch.deduplicatesSourceRows()) {
       rows = joinSteps(rows, branch.getJoins());
       for (DimensionValue dimension : branch.getDimensions()) {
         SqlNode expression = dimension.getExpression().getPhysical();
         columns.add(aliased(expression, dimension.getOutput()));
         // Trino interprets an integer literal in GROUP BY as an output position.
         grouping.add(
-            originalRows || expression instanceof SqlNumericLiteral
+            branch.requiresOriginalRows() || expression instanceof SqlNumericLiteral
                 ? SqlLiteral.createExactNumeric(Integer.toString(columns.size()), POS)
                 : expression);
       }
     } else {
-      boolean joinedFilter = branch.getJoinedFilter() != null;
-      Set<String> keyColumns = new LinkedHashSet<>();
-      for (JoinStep join : branch.getJoins()) {
-        homeColumns(join.getCondition().getPhysical(), home, keyColumns);
-      }
-      for (DimensionValue dimension : branch.getDimensions()) {
-        homeColumns(dimension.getExpression().getPhysical(), home, keyColumns);
-      }
-      if (originalRows) {
-        return aggregateJoinedRows(branch, rows, keyColumns, filter);
-      }
-      if (joinedFilter) {
-        homeColumns(filter, home, keyColumns);
-      }
-      List<SqlNode> keyProjection = new ArrayList<>();
-      for (String key : keyColumns) {
-        keyProjection.add(identifier(home, key));
-      }
-      // Even a constant relationship predicate needs one candidate key when the home has rows.
-      if (keyProjection.isEmpty()) {
-        keyProjection.add(aliased(SqlLiteral.createExactNumeric("1", POS), "constant_key"));
-      }
-      SqlNode keyFilter =
-          !joinedFilter && filter != null && BoundExpression.deterministic(filter) ? filter : null;
-      BoundRelation lookup = rows.select(keyProjection, keyFilter, null, true).as(home);
-      lookup = joinSteps(lookup, branch.getJoins());
-      List<SqlNode> keyAndDimensions = new ArrayList<>();
-      SqlNode on = null;
-      int id = 0;
-      Set<String> nonNullKeys = branch.matchedHomeKeys();
-      for (String key : keyColumns) {
-        String keyAlias = availableAlias("_key_" + id++, branch.getGroupBy());
-        keyAndDimensions.add(aliased(identifier(home, key), keyAlias));
-        SqlNode left = identifier(home, key);
-        SqlNode right = identifier(keyRelationAlias, keyAlias);
-        SqlNode predicate =
-            nonNullKeys.contains(key)
-                ? SqlStdOperatorTable.EQUALS.createCall(POS, left, right)
-                : DialectRewrites.nullableKeyEquality(dialect, left, right);
-        on = on == null ? predicate : SqlStdOperatorTable.AND.createCall(POS, on, predicate);
-      }
-      for (DimensionValue dimension : branch.getDimensions()) {
-        keyAndDimensions.add(
-            aliased(dimension.getExpression().getPhysical(), dimension.getOutput()));
-        SqlNode dimensionColumn = identifier(keyRelationAlias, dimension.getOutput());
-        columns.add(dimensionColumn);
-        grouping.add(dimensionColumn);
-      }
-      if (keyAndDimensions.isEmpty()) {
-        keyAndDimensions.add(aliased(SqlLiteral.createExactNumeric("1", POS), "constant_key"));
-      }
-      BoundRelation keys =
-          lookup
-              .select(keyAndDimensions, joinedFilter ? filter : null, null, true)
-              .as(keyRelationAlias);
-      rows = rows.join(keys, on == null ? JoinType.CROSS : JoinType.INNER, on);
-      if (joinedFilter) {
-        filter = null;
-      }
+      return aggregateJoinedRows(branch, rows, filter);
     }
     return aggregate(branch, rows, columns, grouping, filter);
   }
@@ -388,10 +327,19 @@ public final class SqlPlanRenderer {
     return rows;
   }
 
-  private SqlNode aggregateJoinedRows(
-      Branch branch, BoundRelation rows, Set<String> homeFields, @Nullable SqlNode filter) {
+  private SqlNode aggregateJoinedRows(Branch branch, BoundRelation rows, @Nullable SqlNode filter) {
     String home = branch.getHomeDataset();
-    if (filter != null) {
+    Set<String> homeFields = new LinkedHashSet<>();
+    for (JoinStep join : branch.getJoins()) {
+      homeColumns(join.getCondition().getPhysical(), home, homeFields);
+    }
+    for (DimensionValue dimension : branch.getDimensions()) {
+      homeColumns(dimension.getExpression().getPhysical(), home, homeFields);
+    }
+    // Keep a deterministic home-only predicate on the single fact scan.
+    SqlNode inputFilter =
+        !branch.requiresOriginalRows() && branch.getJoinedFilter() == null ? filter : null;
+    if (filter != null && inputFilter == null) {
       homeColumns(filter, home, homeFields);
     }
     Set<String> measureInputs = new LinkedHashSet<>();
@@ -423,7 +371,7 @@ public final class SqlPlanRenderer {
             SqlStdOperatorTable.OVER.createCall(
                 POS, SqlStdOperatorTable.ROW_NUMBER.createCall(POS), window),
             rowId));
-    rows = joinSteps(rows.select(numbered, null, null, false).as(home), branch.getJoins());
+    rows = joinSteps(rows.select(numbered, inputFilter, null, false).as(home), branch.getJoins());
 
     List<SqlNode> matched = new ArrayList<>();
     matched.add(identifier(home, rowId));
@@ -443,7 +391,7 @@ public final class SqlPlanRenderer {
       columns.add(aliased(value, dimension.getOutput()));
       grouping.add(value);
     }
-    rows = rows.select(matched, filter, null, false).as(home);
+    rows = rows.select(matched, inputFilter == null ? filter : null, null, false).as(home);
 
     // Group the surviving matches by fact and projected dimension values. All matches of
     // a fact have the same measure inputs, even when their types cannot be grouped in SQL.

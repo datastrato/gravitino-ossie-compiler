@@ -62,8 +62,7 @@ public final class TrinoDialect implements Dialect {
         @Override
         public void quoteStringLiteral(
             StringBuilder buf, @Nullable String charsetName, String val) {
-          // Calcite has already decoded Unicode escapes. Trino accepts the value as a UTF-8
-          // literal.
+          // Trino accepts the decoded value as a UTF-8 literal.
           super.quoteStringLiteral(buf, null, val);
         }
 
@@ -92,6 +91,19 @@ public final class TrinoDialect implements Dialect {
 
         @Override
         public void unparseCall(SqlWriter writer, SqlCall call, int leftPrec, int rightPrec) {
+          SqlKind kind = call.getKind();
+          int predicatePrec = SqlStdOperatorTable.IS_NULL.getLeftPrec();
+          if ((kind == SqlKind.BETWEEN
+                  || kind == SqlKind.IN
+                  || kind == SqlKind.NOT_IN
+                  || kind == SqlKind.LIKE)
+              && (leftPrec >= predicatePrec || rightPrec >= predicatePrec)) {
+            // Trino allows one predicate per value. Keep its grouping under another predicate.
+            SqlWriter.Frame frame = writer.startList("(", ")");
+            call.unparse(writer, 0, 0);
+            writer.endList(frame);
+            return;
+          }
           if (call.getKind() == SqlKind.EXTRACT
               && call.operand(0) instanceof SqlIntervalQualifier) {
             String field = ((SqlIntervalQualifier) call.operand(0)).timeFrameName;
@@ -112,14 +124,7 @@ public final class TrinoDialect implements Dialect {
                   "E_SQL_GENERATION", "trino does not support BETWEEN SYMMETRIC", "sql", null);
             }
             // Calcite writes ASYMMETRIC, which Trino cannot parse.
-            // Trino allows one predicate per operand, so a BETWEEN under IS or a comparison needs
-            // parentheses even though Calcite ranks it higher.
-            int isPrec = SqlStdOperatorTable.IS_NULL.getLeftPrec();
-            boolean nested = leftPrec >= isPrec || rightPrec >= isPrec;
-            SqlWriter.Frame frame =
-                nested
-                    ? writer.startList("(", ")")
-                    : writer.startList(SqlWriter.FrameTypeEnum.SIMPLE, "", "");
+            SqlWriter.Frame frame = writer.startList(SqlWriter.FrameTypeEnum.SIMPLE, "", "");
             // IN and LIKE share BETWEEN's precedence and need parentheses in every operand.
             call.operand(0).unparse(writer, 0, between.getRightPrec());
             writer.sep(between.isNegated() ? "NOT BETWEEN" : "BETWEEN");
@@ -159,12 +164,14 @@ public final class TrinoDialect implements Dialect {
 
   @Override
   public SqlNode parseExpression(String text, String location) {
-    return TrinoExpressions.parse(text, sql -> expressions.expression(sql, location));
+    return TrinoExpressions.parse(
+        text, sql -> expressions.expression(sql, location), "E_INVALID_EXPRESSION", location);
   }
 
   @Override
   public SqlNode parseInlineQuery(String source) {
-    return TrinoExpressions.parse(source, sql -> Dialect.parseReadOnlyQuery(sql, CONFIG));
+    return TrinoExpressions.parse(
+        source, sql -> Dialect.parseReadOnlyQuery(sql, CONFIG), "E_INVALID_MODEL", "source");
   }
 
   @Override

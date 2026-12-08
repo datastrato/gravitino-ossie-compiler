@@ -30,6 +30,7 @@ import org.apache.calcite.sql.JoinType;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlJoin;
+import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlSelect;
 import org.apache.calcite.sql.dialect.TrinoSqlDialect;
@@ -43,6 +44,23 @@ class TestSqlPlanRenderer {
   private static BoundExpression bound(String text, String... datasets) {
     SqlNode node = TrinoDialect.INSTANCE.parseExpression(text, "test");
     return new BoundExpression(node, node, Set.of(datasets));
+  }
+
+  @Test
+  void quotesAnOutputNamedCurrentDateWithoutQuotingTheFunction() {
+    SemanticPlan plan =
+        new SemanticPlan(
+            List.of(),
+            List.of(),
+            List.of(new SemanticPlan.MetricValue("today", bound("CURRENT_DATE"), "current_date")),
+            List.of(),
+            List.of(),
+            null,
+            null,
+            List.of("current_date"));
+    String sql =
+        TrinoDialect.INSTANCE.renderQuery(new SqlPlanRenderer(TrinoDialect.INSTANCE).render(plan));
+    assertEquals("SELECT CURRENT_DATE AS \"current_date\";", sql);
   }
 
   @Test
@@ -283,7 +301,7 @@ class TestSqlPlanRenderer {
   }
 
   private static SqlSelect assertJoinsNumberedOrders(SemanticPlan plan) {
-    assertNull(plan.getBranches().get(0).getKeyRelation());
+    assertTrue(plan.getBranches().get(0).deduplicatesSourceRows());
     SqlSelect result = (SqlSelect) new SqlPlanRenderer(TrinoDialect.INSTANCE).render(plan);
     SqlSelect totals = ((SqlCall) result.getFrom()).operand(0);
     SqlSelect perFact = ((SqlCall) totals.getFrom()).operand(0);
@@ -422,6 +440,36 @@ class TestSqlPlanRenderer {
   }
 
   @Test
+  void readsANamedFactViewOnlyOnceWhenJoiningOnAnExpression() {
+    SemanticPlan plan =
+        orderCounts(
+            bound("CAST(orders.customer_id AS VARCHAR) = customers.id"),
+            null,
+            List.of(new SemanticPlan.DimensionValue("region", bound("customers.region"))));
+    String sql =
+        TrinoDialect.INSTANCE.renderQuery(
+            new SqlPlanRenderer(TrinoDialect.INSTANCE, Map.of("orders", "sales.daily_sample"))
+                .render(plan));
+    assertTrue(sql.contains("\"daily_sample\""), sql);
+    assertEquals(sql.indexOf("\"daily_sample\""), sql.lastIndexOf("\"daily_sample\""), sql);
+  }
+
+  @Test
+  void groupsByTheComputedDimensionWithoutDeduplicatingItsRawInput() {
+    SemanticPlan plan =
+        orderCounts(
+            bound("orders.customer_id = customers.id"),
+            null,
+            List.of(
+                new SemanticPlan.DimensionValue("region", bound("customers.region")),
+                new SemanticPlan.DimensionValue("has_data", bound("orders.sketch IS NOT NULL"))));
+    SqlSelect matches = assertJoinsNumberedOrders(plan);
+    SqlCall hasData = (SqlCall) matches.getSelectList().get(matches.getSelectList().size() - 1);
+    assertEquals(SqlKind.IS_NOT_NULL, hasData.operand(0).getKind());
+    assertEquals("has_data", ((SqlIdentifier) hasData.operand(1)).getSimple());
+  }
+
+  @Test
   void onlyEvaluatesSafeLookupFiltersOnUnreferencedDimensionKeys() {
     BoundExpression join = bound("orders.customer_id = customers.id");
     List<SemanticPlan.DimensionValue> dims =
@@ -540,10 +588,15 @@ class TestSqlPlanRenderer {
             bound("orders.o_id > customers.id"),
             null,
             List.of(new SemanticPlan.DimensionValue("key_value", bound("orders.O_ID"))));
-    String sql =
-        TrinoDialect.INSTANCE.renderQuery(new SqlPlanRenderer(TrinoDialect.INSTANCE).render(plan));
-    assertTrue(sql.contains("_key_0"), sql);
-    assertFalse(sql.contains("_key_1"), sql);
+    SqlSelect matches = assertJoinsNumberedOrders(plan);
+    SqlSelect orders = ((SqlCall) ((SqlJoin) matches.getFrom()).getLeft()).operand(0);
+    assertEquals(
+        1,
+        orders.getSelectList().getList().stream()
+            .filter(column -> column instanceof SqlIdentifier)
+            .map(column -> ((SqlIdentifier) column).names.get(1))
+            .filter("o_id"::equalsIgnoreCase)
+            .count());
   }
 
   @Test
@@ -692,7 +745,7 @@ class TestSqlPlanRenderer {
     SemanticPlan.Branch branch =
         revenueByRegion("INNER", "CASE WHEN COALESCE(rand(), 0.0) < 0.5 " + key);
     assertTrue(branch.getLookups().isEmpty());
-    assertNull(branch.getKeyRelation());
+    assertTrue(branch.deduplicatesSourceRows());
   }
 
   @Test

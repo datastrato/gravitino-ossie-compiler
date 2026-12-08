@@ -130,7 +130,7 @@ public final class CalciteExpressions {
   private static boolean isNiladicFunction(SqlIdentifier identifier) {
     // A quoted name is a real column.
     return identifier.isSimple()
-        && !identifier.isComponentQuoted(0)
+        && !identifier.getComponentParserPosition(0).isQuoted()
         && NILADIC_FUNCTIONS.contains(identifier.getSimple().toUpperCase(Locale.ROOT));
   }
 

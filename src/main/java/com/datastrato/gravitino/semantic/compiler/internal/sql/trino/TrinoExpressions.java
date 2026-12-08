@@ -3,8 +3,11 @@
  */
 package com.datastrato.gravitino.semantic.compiler.internal.sql.trino;
 
+import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
+import com.google.common.base.CharMatcher;
 import java.util.Locale;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.calcite.sql.SqlBinaryOperator;
@@ -16,6 +19,7 @@ import org.apache.calcite.sql.SqlLambda;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.fun.SqlLibraryOperators;
+import org.apache.calcite.sql.parser.SqlParserUtil;
 import org.apache.calcite.sql.util.SqlShuttle;
 
 /**
@@ -27,6 +31,27 @@ final class TrinoExpressions {
   private static final String DOUBLE_QUOTED = "\"(?:[^\"]++|\"\")*+\"";
   private static final String COMMENT = "--[^\\r\\n]*|/\\*[\\s\\S]*?\\*/";
   private static final String TRIVIA = "(?:\\s++|" + COMMENT + ")*+";
+  private static final Pattern UNICODE_STRINGS =
+      Pattern.compile(
+          "\\bU&(?<body>"
+              + STRING
+              + ")(?:"
+              + TRIVIA
+              + "UESCAPE\\b"
+              + TRIVIA
+              + "(?<escape>"
+              + STRING
+              + "))?|"
+              + STRING
+              + "|"
+              + DOUBLE_QUOTED
+              + "|"
+              + COMMENT,
+          Pattern.CASE_INSENSITIVE);
+  private static final CharMatcher HEX =
+      CharMatcher.inRange('0', '9')
+          .or(CharMatcher.inRange('a', 'f'))
+          .or(CharMatcher.inRange('A', 'F'));
   private static final String UNIT = "(?:YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)\\b";
   private static final String INTERVAL =
       String.join(TRIVIA, "INTERVAL\\b", "(?:[+-]" + TRIVIA + ")?" + STRING, UNIT)
@@ -58,11 +83,21 @@ final class TrinoExpressions {
 
   private TrinoExpressions() {}
 
-  static SqlNode parse(String text, Function<String, SqlNode> parser) {
+  static SqlNode parse(
+      String text, Function<String, SqlNode> parser, String errorCode, String location) {
     if (text == null) {
       return parser.apply(null);
     }
     String lower = text.toLowerCase(Locale.ROOT);
+    if (lower.contains("u&'")) {
+      // Normalize before rewriting postfix operators so a Unicode zone is an ordinary string too.
+      text =
+          normalizeUnicode(
+              text,
+              () ->
+                  new DialectException(errorCode, "Invalid Unicode string escape", location, null));
+      lower = text.toLowerCase(Locale.ROOT);
+    }
     if (!lower.contains("zone")
         && !lower.contains("decimal")
         && !lower.contains("x'")
@@ -153,5 +188,59 @@ final class TrinoExpressions {
                 return visited;
               }
             });
+  }
+
+  private static String normalizeUnicode(String text, Supplier<DialectException> invalid) {
+    Matcher tokens = UNICODE_STRINGS.matcher(text);
+    StringBuffer normalized = new StringBuffer();
+    while (tokens.find()) {
+      if (tokens.group("body") != null) {
+        String escape =
+            tokens.group("escape") == null
+                ? "\\"
+                : SqlParserUtil.parseString(tokens.group("escape"));
+        if (escape.length() != 1
+            || escape.charAt(0) <= ' '
+            || escape.charAt(0) >= 127
+            || HEX.matches(escape.charAt(0))
+            || "'\"+".indexOf(escape.charAt(0)) >= 0) {
+          throw invalid.get();
+        }
+        String value =
+            decodeUnicode(
+                SqlParserUtil.parseString(tokens.group("body")), escape.charAt(0), invalid);
+        tokens.appendReplacement(
+            normalized, Matcher.quoteReplacement("'" + value.replace("'", "''") + "'"));
+      }
+    }
+    return tokens.appendTail(normalized).toString();
+  }
+
+  private static String decodeUnicode(
+      String body, char escape, Supplier<DialectException> invalid) {
+    StringBuilder value = new StringBuilder();
+    for (int i = 0; i < body.length(); ) {
+      char c = body.charAt(i++);
+      if (c != escape) {
+        value.append(c);
+      } else if (i < body.length() && body.charAt(i) == escape) {
+        value.append(escape);
+        i++;
+      } else {
+        boolean longEscape = i < body.length() && body.charAt(i) == '+';
+        int start = longEscape ? i + 1 : i;
+        i = start + (longEscape ? 6 : 4);
+        if (i > body.length() || !HEX.matchesAllOf(body.substring(start, i))) {
+          throw invalid.get();
+        }
+        int codePoint = Integer.parseInt(body.substring(start, i), 16);
+        if (!Character.isValidCodePoint(codePoint)
+            || (codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE)) {
+          throw invalid.get();
+        }
+        value.appendCodePoint(codePoint);
+      }
+    }
+    return value.toString();
   }
 }

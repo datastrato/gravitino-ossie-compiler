@@ -111,6 +111,18 @@ class TestTrinoDialect {
   }
 
   @Test
+  void preservesPredicatesUsedAsBooleanComparisonOperands() {
+    for (String text :
+        List.of(
+            "(x IN (1, 2)) = TRUE",
+            "FALSE = (x NOT IN (1, 2))",
+            "(s LIKE 'a%') = TRUE",
+            "FALSE IS DISTINCT FROM (s NOT LIKE 'a!%' ESCAPE '!')")) {
+      assertTrinoRoundTrip(text);
+    }
+  }
+
+  @Test
   void leavesNiladicFunctionsUnboundButResolvesQuotedColumns() {
     SqlNode expression =
         TrinoDialect.INSTANCE.parseExpression(
@@ -146,7 +158,8 @@ class TestTrinoDialect {
             "date_diff /* gap */ ('hour', date_diff('day', a, b), c)",
             "transform(xs, x -> date_diff('day', x, d))",
             "date_diff('second', a AT TIME ZONE 'UTC', b AT TIME ZONE 'Asia/Tokyo')",
-            "ROW('date_diff(''day'', a, b)', \"date_diff\", -- date_diff(x)\n date_diff('day', a, b))")) {
+            "ROW('date_diff(''day'', a, b)', \"date_diff\", -- date_diff(x)\n"
+                + " date_diff('day', a, b))")) {
       assertTrinoRoundTrip(text);
     }
     String source = "SELECT date_diff('day', a, b) AS n FROM t";
@@ -212,6 +225,28 @@ class TestTrinoDialect {
   void decodesAndQuotesTrinoUnicodeLiterals() {
     assertTrinoRoundTrip("U&'\\534E\\4E1C'");
     assertTrinoRoundTrip("U&'O!0027Brien' UESCAPE '!'");
+  }
+
+  @Test
+  void preservesSixDigitUnicodeEscapes() {
+    for (String text :
+        List.of(
+            "U&'\\+01F600'",
+            "U&'O!+000027Brien !! !+01f600' UESCAPE '!'",
+            "ROW('U&''\\+01F600''', U&'\\\\+01F600', U&'\\+000055\\0054C')")) {
+      assertTrinoRoundTrip(text);
+    }
+    for (String invalid : List.of("U&'\\+12345'", "U&'\\+110000'", "U&'\\+00D800'")) {
+      assertThrows(
+          DialectException.class, () -> TrinoDialect.INSTANCE.parseExpression(invalid, "test"));
+    }
+  }
+
+  @Test
+  void acceptsUnicodeTimeZoneStrings() {
+    assertTrinoRoundTrip("ts AT TIME ZONE U&'UTC'");
+    assertTrinoRoundTrip("ts AT TIME ZONE U&'!+000055TC' /* gap */ UESCAPE '!'");
+    assertTrinoRoundTrip("transform(xs, x -> x AT TIME ZONE U&'\\0055TC')");
   }
 
   @Test

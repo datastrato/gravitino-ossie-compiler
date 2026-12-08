@@ -47,7 +47,9 @@ public final class BoundRelation {
    * @return aliased relation
    */
   public BoundRelation as(String alias) {
-    return of(SqlStdOperatorTable.AS.createCall(POS, input, new SqlIdentifier(alias, POS)));
+    return of(
+        SqlStdOperatorTable.AS.createCall(
+            POS, input, new SqlIdentifier(alias, SqlParserPos.QUOTED_ZERO)));
   }
 
   /**
