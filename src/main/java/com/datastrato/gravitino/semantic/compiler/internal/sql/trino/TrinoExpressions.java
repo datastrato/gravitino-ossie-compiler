@@ -11,15 +11,20 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.annotation.Nullable;
 import org.apache.calcite.sql.SqlBinaryOperator;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlCharStringLiteral;
+import org.apache.calcite.sql.SqlDataTypeSpec;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlLambda;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlNumericLiteral;
+import org.apache.calcite.sql.SqlUtil;
+import org.apache.calcite.sql.fun.SqlCase;
 import org.apache.calcite.sql.fun.SqlLibraryOperators;
 import org.apache.calcite.sql.parser.SqlParserUtil;
 import org.apache.calcite.sql.util.SqlShuttle;
@@ -32,8 +37,8 @@ final class TrinoExpressions {
   // Possessive repetition keeps long literals from recursing once per character.
   private static final String DOUBLE_QUOTED = "\"(?:[^\"]++|\"\")*+\"";
   private static final String COMMENT = "--[^\\r\\n]*|/\\*[\\s\\S]*?\\*/";
-  static final String QUOTED_OR_COMMENT = String.join("|", STRING, DOUBLE_QUOTED, COMMENT);
-  static final String TRIVIA = "(?:\\s++|" + COMMENT + ")*+";
+  private static final String QUOTED_OR_COMMENT = String.join("|", STRING, DOUBLE_QUOTED, COMMENT);
+  private static final String TRIVIA = "(?:\\s++|" + COMMENT + ")*+";
   private static final Pattern UNICODE_STRINGS =
       Pattern.compile(
           "\\bU&(?<body>"
@@ -111,21 +116,25 @@ final class TrinoExpressions {
                   new DialectException(errorCode, "Invalid Unicode string escape", location, null));
       lower = text.toLowerCase(Locale.ROOT);
     }
-    if (lower.contains("cast") && (lower.contains("array") || lower.contains("map"))) {
-      text = TrinoCastTypes.normalize(text, errorCode, location);
-    }
-    if (!lower.contains("zone")
-        && !lower.contains("decimal")
-        && !lower.contains(".")
-        && !lower.contains("json")
-        && !lower.contains("x'")
-        && !lower.contains("date_diff")) {
-      return parser.apply(text);
-    }
     String prefix = "__ossie_";
     while (lower.contains(prefix)) {
       prefix += "_";
     }
+    text = TrinoSyntax.normalizeNumbers(text, prefix + "decimal_point");
+    try {
+      return parseCalcite(text, parser, prefix, null);
+    } catch (DialectException failure) {
+      TrinoSyntax syntax = TrinoSyntax.adapt(text, prefix, errorCode, location);
+      if (syntax == null) {
+        throw failure;
+      }
+      return parseCalcite(syntax.sql(), parser, prefix, syntax);
+    }
+  }
+
+  private static SqlNode parseCalcite(
+      String text, Function<String, SqlNode> parser, String prefix, @Nullable TrinoSyntax syntax) {
+    String lower = text.toLowerCase(Locale.ROOT);
     String zoneMarker = prefix + "time_zone";
     String decimalMarker = prefix + "decimal";
     String pointMarker = prefix + "decimal_point";
@@ -161,79 +170,117 @@ final class TrinoExpressions {
       }
       tokens.appendReplacement(rewritten, Matcher.quoteReplacement(replacement));
     }
-    if (rewritten.length() == 0) {
-      return parser.apply(text);
+    SqlNode parsed =
+        parser.apply(rewritten.length() == 0 ? text : tokens.appendTail(rewritten).toString());
+    if (rewritten.length() == 0
+        && syntax == null
+        && !lower.contains("case")
+        && !lower.contains(pointMarker)) {
+      return parsed;
     }
-    tokens.appendTail(rewritten);
-    return parser
-        .apply(rewritten.toString())
-        .accept(
-            new SqlShuttle() {
-              @Override
-              public SqlNode visit(SqlIdentifier name) {
-                // An alias or CTE followed by its column list has the same token prefix as a call.
-                if (name.isSimple() && dateDiffMarker.equalsIgnoreCase(name.getSimple())) {
-                  return name.setName(0, name.getSimple().substring(prefixLength));
-                }
-                return name;
-              }
+    return parsed.accept(
+        new SqlShuttle() {
+          @Override
+          public SqlNode visit(SqlIdentifier name) {
+            // An alias or CTE followed by its column list has the same token prefix as a call.
+            if (name.isSimple() && dateDiffMarker.equalsIgnoreCase(name.getSimple())) {
+              return name.setName(0, name.getSimple().substring(prefixLength));
+            }
+            return name;
+          }
 
-              @Override
-              public SqlNode visit(SqlCall call) {
-                if (pointMarker.equalsIgnoreCase(call.getOperator().getName())) {
-                  // Keep the numeric token so unary minus still parses as part of a Trino
-                  // literal. Calcite would otherwise unparse the zero scale as an integer.
-                  SqlCharStringLiteral text = call.operand(0);
-                  String spelling = text.getValueAs(String.class);
-                  return new SqlNumericLiteral(
-                      new BigDecimal(spelling),
-                      spelling.length() - 1,
-                      0,
-                      true,
-                      call.getParserPosition()) {
-                    @Override
-                    public String toValue() {
-                      return spelling;
-                    }
-                  };
+          @Override
+          public SqlNode visit(SqlDataTypeSpec type) {
+            return syntax == null ? type : syntax.restoreType(type);
+          }
+
+          @Override
+          public SqlNode visit(SqlCall call) {
+            if (call instanceof SqlCase) {
+              call = restoreCase((SqlCase) call);
+            }
+            if (pointMarker.equalsIgnoreCase(call.getOperator().getName())) {
+              // Keep the numeric token so unary minus still parses as part of a Trino
+              // literal. Calcite would otherwise unparse the zero scale as an integer.
+              SqlCharStringLiteral text = call.operand(0);
+              String spelling = text.getValueAs(String.class);
+              BigDecimal number = new BigDecimal(spelling.replace("_", ""));
+              return new SqlNumericLiteral(
+                  number, number.precision(), number.scale(), true, call.getParserPosition()) {
+                @Override
+                public String toValue() {
+                  return spelling;
                 }
-                if (decimalMarker.equalsIgnoreCase(call.getOperator().getName())) {
-                  SqlCharStringLiteral spelling = call.operand(1);
-                  return SqlLiteral.createUnknown(
-                      "DECIMAL", spelling.getValueAs(String.class), call.getParserPosition());
-                }
-                if (jsonMarker.equalsIgnoreCase(call.getOperator().getName())) {
-                  SqlCharStringLiteral value = call.operand(0);
-                  return SqlLiteral.createUnknown(
-                      "JSON", value.getValueAs(String.class), call.getParserPosition());
-                }
-                if (dateDiffMarker.equalsIgnoreCase(call.getOperator().getName())) {
-                  SqlNode[] operands =
-                      call.getOperandList().stream()
-                          .map(operand -> operand.accept(this))
-                          .toArray(SqlNode[]::new);
-                  return SqlLibraryOperators.DATE_DIFF.createCall(
-                      call.getParserPosition(), operands);
-                }
-                if (call instanceof SqlLambda) {
-                  SqlLambda lambda = (SqlLambda) call;
-                  // Calcite's generic shuttle recreates a modified lambda as a plain SqlCall.
-                  SqlNode body = lambda.getExpression().accept(this);
-                  return body == lambda.getExpression()
-                      ? lambda
-                      : new SqlLambda(lambda.getParserPosition(), lambda.getParameters(), body);
-                }
-                SqlCall visited = (SqlCall) super.visit(call);
-                if (visited.getKind() == SqlKind.ITEM && visited.operand(1) instanceof SqlCall) {
-                  SqlCall subscript = visited.operand(1);
-                  if (zoneMarker.equalsIgnoreCase(subscript.getOperator().getName())) {
-                    return AT_TIME_ZONE.createCall(
-                        visited.getParserPosition(), visited.operand(0), subscript.operand(0));
-                  }
-                }
-                return visited;
+              };
+            }
+            if (decimalMarker.equalsIgnoreCase(call.getOperator().getName())) {
+              SqlCharStringLiteral spelling = call.operand(1);
+              return SqlLiteral.createUnknown(
+                  "DECIMAL", spelling.getValueAs(String.class), call.getParserPosition());
+            }
+            if (jsonMarker.equalsIgnoreCase(call.getOperator().getName())) {
+              SqlCharStringLiteral value = call.operand(0);
+              return SqlLiteral.createUnknown(
+                  "JSON", value.getValueAs(String.class), call.getParserPosition());
+            }
+            if (dateDiffMarker.equalsIgnoreCase(call.getOperator().getName())) {
+              SqlNode[] operands =
+                  call.getOperandList().stream()
+                      .map(operand -> operand.accept(this))
+                      .toArray(SqlNode[]::new);
+              return SqlLibraryOperators.DATE_DIFF.createCall(call.getParserPosition(), operands);
+            }
+            if (call instanceof SqlLambda) {
+              SqlLambda lambda = (SqlLambda) call;
+              // Calcite's generic shuttle recreates a modified lambda as a plain SqlCall.
+              SqlNode body = lambda.getExpression().accept(this);
+              return body == lambda.getExpression()
+                  ? lambda
+                  : new SqlLambda(lambda.getParserPosition(), lambda.getParameters(), body);
+            }
+            SqlCall visited = (SqlCall) super.visit(call);
+            if (visited.getKind() == SqlKind.ITEM && visited.operand(1) instanceof SqlCall) {
+              SqlCall subscript = visited.operand(1);
+              if (zoneMarker.equalsIgnoreCase(subscript.getOperator().getName())) {
+                return AT_TIME_ZONE.createCall(
+                    visited.getParserPosition(), visited.operand(0), subscript.operand(0));
               }
-            });
+            }
+            return syntax == null ? visited : syntax.restoreCall(visited);
+          }
+        });
+  }
+
+  private static SqlCase restoreCase(SqlCase expression) {
+    SqlNodeList conditions = expression.getWhenOperands();
+    SqlNode first = conditions.get(0);
+    SqlNode selector = null;
+    // SqlCase.createSwitched marks each synthetic equality with the position of the whole CASE.
+    // A comparison written in a searched WHEN has its own position.
+    if (first.getKind() == SqlKind.EQUALS
+        && first.getParserPosition().equals(expression.getParserPosition())) {
+      selector = ((SqlCall) first).operand(0);
+      SqlNodeList values = new SqlNodeList(conditions.getParserPosition());
+      for (SqlNode condition : conditions) {
+        if (condition.getKind() != SqlKind.EQUALS) {
+          return expression;
+        }
+        values.add(((SqlCall) condition).operand(1));
+      }
+      conditions = values;
+    }
+    SqlNode fallback = expression.getElseOperand();
+    if (fallback != null
+        && SqlUtil.isNullLiteral(fallback, false)
+        && fallback.getParserPosition().equals(expression.getParserPosition())) {
+      fallback = null;
+    }
+    return new SqlCase(
+        expression.getParserPosition(),
+        selector,
+        conditions,
+        expression.getThenOperands(),
+        fallback);
   }
 
   private static String normalizeUnicode(String text, Supplier<DialectException> invalid) {

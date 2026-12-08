@@ -1,5 +1,6 @@
 # Copyright 2026 Datastrato Inc.
 [versions]
+trino = "435"
 jackson = "2.15.2"
 junit = "5.8.1"
 
@@ -12,4 +13,5 @@ jackson-yaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-y
 jsr305 = { module = "com.google.code.findbugs:jsr305", version = "3.0.2" }
 junit-jupiter-api = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "junit" }
 junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "junit" }
-trino-parser = { module = "io.trino:trino-parser", version = "435" }
+trino-grammar = { module = "io.trino:trino-grammar", version.ref = "trino" }
+trino-parser = { module = "io.trino:trino-parser", version.ref = "trino" }

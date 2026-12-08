@@ -351,6 +351,86 @@ class TestTrinoDialect {
         () -> TrinoDialect.INSTANCE.parseExpression("CAST(x AS ARRAY(BIGINT, INTEGER))", "test"));
   }
 
+  private void assertQueryRoundTrip(String query) {
+    String sql = TrinoDialect.INSTANCE.renderQuery(TrinoDialect.INSTANCE.parseSource(query));
+    assertEquals(
+        reference.createStatement(query),
+        reference.createStatement(sql.substring(0, sql.length() - 1)),
+        sql);
+  }
+
+  @Test
+  void evaluatesTheSimpleCaseOperandOnce() {
+    String switched =
+        "CASE CAST(floor(rand() * 2) AS INTEGER) " + "WHEN 0 THEN 11 WHEN 1 THEN 22 ELSE 99 END";
+    assertTrinoRoundTrip(switched);
+    assertTrinoRoundTrip("CASE x WHEN 1 THEN CASE y WHEN 2 THEN 3 END ELSE 4 END");
+    assertTrinoRoundTrip("CASE WHEN a = 1 THEN a WHEN b = 2 THEN b ELSE 0 END");
+    assertQueryRoundTrip("SELECT " + switched);
+  }
+
+  @Test
+  void keepsTrinoNumbersTogetherInExpressionsAndInlineSelects() {
+    for (String number : List.of("1_000", "0xFF", "0o17", "0b_10", "0x7fffffffffffffff")) {
+      assertTrinoRoundTrip(number);
+      assertQueryRoundTrip("SELECT 10 AS amount UNION ALL SELECT " + number);
+    }
+    // The test parser predates Trino 478's negative radix literals.
+    assertEquals(
+        reference.createExpression("-9223372036854775808"),
+        reference.createExpression(
+            TrinoDialect.INSTANCE.render(
+                TrinoDialect.INSTANCE.parseExpression("-0x8000000000000000", "test"))));
+    assertTrinoRoundTrip("ROW(1_000.2_5, 0_1., '1_000', \"0xFF\")");
+  }
+
+  @Test
+  void distinguishesArrayFilterAndIdentifiersFromAggregateKeywords() {
+    assertTrinoRoundTrip("filter(xs, x -> x > 0)");
+    assertTrinoRoundTrip("count(*) FILTER (WHERE cardinality(filter(xs, x -> x > 0)) > 0)");
+    assertQueryRoundTrip("SELECT count(*) AS count, 'paid' AS filter FROM t");
+    assertQueryRoundTrip("WITH filter(count) AS (SELECT 1) SELECT filter.count FROM filter");
+  }
+
+  @Test
+  void preservesNamedAndUnnamedFieldsInNativeCastTypes() {
+    assertTrinoRoundTrip("CAST(ROW(1, 2) AS ROW(BIGINT, BIGINT))[2]");
+    assertTrinoRoundTrip("TRY_CAST(xs AS ARRAY(ROW(INTEGER, named ROW(BIGINT, VARCHAR))))");
+    assertTrinoRoundTrip(
+        "CAST(xs AS MAP(VARCHAR, ROW(TIMESTAMP(6) WITH TIME ZONE, " + "\"ROW\" ARRAY(BIGINT))))");
+  }
+
+  @Test
+  void preservesNativeTypeConstructors() {
+    for (String literal :
+        List.of(
+            "BIGINT '42'",
+            "DOUBLE 'NaN'",
+            "REAL '1.23'",
+            "VARCHAR 'a'",
+            "CHAR 'xy '",
+            "DOUBLE PRECISION '1.25'")) {
+      assertTrinoRoundTrip(literal);
+      assertQueryRoundTrip("SELECT " + literal + " AS v");
+    }
+  }
+
+  @Test
+  void preservesTiedAndOrdinaryFetchesAtTheirQueryLevel() {
+    assertQueryRoundTrip("SELECT x FROM t ORDER BY x FETCH FIRST 1 ROW WITH TIES");
+    assertQueryRoundTrip(
+        "SELECT x FROM (SELECT x FROM t ORDER BY x "
+            + "OFFSET 1 ROW FETCH NEXT ROW WITH TIES) s "
+            + "ORDER BY x DESC FETCH FIRST 2 ROWS WITH TIES");
+    String only =
+        TrinoDialect.INSTANCE.renderQuery(
+            TrinoDialect.INSTANCE.parseSource(
+                "SELECT x FROM t ORDER BY x OFFSET 1 ROW FETCH FIRST ROW ONLY"));
+    assertEquals(
+        reference.createStatement("SELECT x FROM t ORDER BY x OFFSET 1 ROW LIMIT 1"),
+        reference.createStatement(only.substring(0, only.length() - 1)));
+  }
+
   @Test
   void parsesAndRendersExpressions() {
     SqlNode node = TrinoDialect.INSTANCE.parseExpression("SUM(amount) / COUNT(*)", "test");
