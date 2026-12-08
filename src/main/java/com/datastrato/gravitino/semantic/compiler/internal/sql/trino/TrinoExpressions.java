@@ -29,9 +29,7 @@ import org.apache.calcite.sql.fun.SqlLibraryOperators;
 import org.apache.calcite.sql.parser.SqlParserUtil;
 import org.apache.calcite.sql.util.SqlShuttle;
 
-/**
- * Preserves Trino literals and postfix time zones when parsing expressions and queries in Calcite.
- */
+/** Preserves native Trino expressions when binding them through Calcite. */
 final class TrinoExpressions {
   private static final String STRING = "'(?:[^']++|'')*+'";
   // Possessive repetition keeps long literals from recursing once per character.
@@ -177,7 +175,7 @@ final class TrinoExpressions {
         new SqlShuttle() {
           @Override
           public SqlNode visit(SqlIdentifier name) {
-            // An alias or CTE followed by its column list has the same token prefix as a call.
+            // Restore the spelling if Calcite parsed the marked name as an identifier.
             if (name.isSimple() && dateDiffMarker.equalsIgnoreCase(name.getSimple())) {
               return name.setName(0, name.getSimple().substring(prefixLength));
             }

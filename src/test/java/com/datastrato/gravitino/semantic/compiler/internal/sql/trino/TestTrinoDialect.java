@@ -538,6 +538,30 @@ class TestTrinoDialect {
   }
 
   @Test
+  void bindsArgumentsAndSortKeysInsideOrderedAggregates() {
+    for (String expression :
+        List.of(
+            "LISTAGG(DISTINCT v, ',' ON OVERFLOW TRUNCATE '...' WITH COUNT) WITHIN GROUP (ORDER BY"
+                + " v DESC)",
+            "MAP_AGG(k, v ORDER BY n DESC NULLS LAST)",
+            "ARRAY_AGG(v ORDER BY n) FILTER (WHERE k > 0)",
+            "ARRAY_AGG(v ORDER BY n) OVER (PARTITION BY k)")) {
+      assertTrinoRoundTrip(expression);
+    }
+    SqlNode aggregate = TrinoDialect.INSTANCE.parseExpression("MAP_AGG(k, v ORDER BY n)", "test");
+    assertTrue(((SqlCall) aggregate).getOperator().isAggregator());
+    SqlNode bound =
+        CalciteExpressions.mapIdentifiers(
+            aggregate, id -> CalciteSqlBuilder.identifier("facts", id.getSimple()));
+    assertEquals(
+        Set.of(List.of("facts", "v"), List.of("facts", "k"), List.of("facts", "n")),
+        BoundExpression.columns(bound));
+    assertEquals(
+        reference.createExpression("MAP_AGG(facts.k, facts.v ORDER BY facts.n)"),
+        reference.createExpression(TrinoDialect.INSTANCE.render(bound)));
+  }
+
+  @Test
   void embedsOneCompleteTrinoQuery() {
     String source = "/* input */ SELECT '--;😀' AS x -- trailing comment";
     assertEquals(

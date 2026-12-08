@@ -43,22 +43,35 @@ import org.apache.calcite.sql.parser.SqlParserPos;
 
 /** Adapts Trino 478 syntax that Calcite rejects or interprets differently. */
 final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
-  // Fixed grammar fragments alternate with value expressions. Binding can rewrite every
-  // column in the latter without treating a JSON path variable or a type as a column.
-  private static final SqlSpecialOperator JSON_CALL =
-      new SqlSpecialOperator("SQL/JSON", SqlKind.OTHER_FUNCTION, 100) {
-        @Override
-        public void unparse(SqlWriter writer, SqlCall call, int leftPrec, int rightPrec) {
-          for (int i = 0; i < call.operandCount(); i++) {
-            if (i % 2 == 0) {
-              SqlCharStringLiteral syntax = call.operand(i);
-              writer.literal(syntax.getValueAs(String.class));
-            } else {
-              call.operand(i).unparse(writer, 0, 0);
-            }
-          }
+  // Fixed grammar fragments alternate with value expressions. The binder can rewrite each
+  // column, including a sort key, without treating a JSON path variable or a type as a column.
+  private static final class NativeCall extends SqlSpecialOperator {
+    private final boolean aggregate;
+
+    NativeCall(String name, boolean aggregate) {
+      super(name, SqlKind.OTHER_FUNCTION, 100);
+      this.aggregate = aggregate;
+    }
+
+    @Override
+    public boolean isAggregator() {
+      return aggregate;
+    }
+
+    @Override
+    public void unparse(SqlWriter writer, SqlCall call, int leftPrec, int rightPrec) {
+      for (int i = 0; i < call.operandCount(); i++) {
+        if (i % 2 == 0) {
+          SqlCharStringLiteral syntax = call.operand(i);
+          writer.literal(syntax.getValueAs(String.class));
+        } else {
+          call.operand(i).unparse(writer, 0, 0);
         }
-      };
+      }
+    }
+  }
+
+  private static final NativeCall JSON_CALL = new NativeCall("SQL/JSON", false);
 
   // Keep Calcite's existing validation for the standard literal forms we already support.
   private static final Set<String> STANDARD_LITERALS =
@@ -75,6 +88,7 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
   private final String location;
   private final Map<String, String> castTypes = new HashMap<>();
   private final Map<String, String> literalTypes = new HashMap<>();
+  private final Map<String, NativeCall> nativeCalls = new HashMap<>();
 
   private TrinoSyntax(CommonTokenStream tokens, String prefix, String errorCode, String location) {
     this.tokens = tokens;
@@ -84,8 +98,8 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
     this.location = location;
   }
 
-  // Calcite can accept the beginning of a Trino integer as a value and the rest as a SELECT alias.
-  // Normalize before attempting either parser, including row counts and decimal fractions.
+  // Preserve Trino's distinction between integer, decimal and double tokens before Calcite parses
+  // them.
   static String normalizeNumbers(String sql, String numberMarker) {
     if (!NATIVE_NUMBER.matcher(sql).find()) {
       return sql;
@@ -179,24 +193,67 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
   }
 
   private Void jsonCall(ParserRuleContext ctx) {
+    return nativeCall(ctx, ctx.stop.getTokenIndex(), JSON_CALL);
+  }
+
+  @Override
+  public Void visitListagg(SqlBaseParser.ListaggContext ctx) {
+    return orderedAggregate(ctx, "LISTAGG", ctx.orderBy(), ctx.filter(), ctx.over());
+  }
+
+  @Override
+  public Void visitFunctionCall(SqlBaseParser.FunctionCallContext ctx) {
+    if (ctx.orderBy() == null) {
+      return super.visitFunctionCall(ctx);
+    }
+    return orderedAggregate(
+        ctx, ctx.qualifiedName().getText(), ctx.orderBy(), ctx.filter(), ctx.over());
+  }
+
+  private Void orderedAggregate(
+      ParserRuleContext ctx,
+      String name,
+      SqlBaseParser.OrderByContext order,
+      @Nullable SqlBaseParser.FilterContext filter,
+      @Nullable SqlBaseParser.OverContext over) {
+    // The closing parenthesis after ORDER BY ends the aggregate. Keep FILTER and OVER as
+    // separate Calcite calls so the planner can classify or rewrite them.
+    int end = order.stop.getTokenIndex() + 1;
+    while (tokens.get(end).getChannel() != Token.DEFAULT_CHANNEL) {
+      end++;
+    }
+    nativeCall(ctx, end, new NativeCall(name, true));
+    if (filter != null) {
+      visit(filter);
+    }
+    if (over != null) {
+      visit(over);
+    }
+    return null;
+  }
+
+  private Void nativeCall(ParserRuleContext ctx, int end, NativeCall operator) {
     List<SqlBaseParser.ExpressionContext> args = new ArrayList<>();
     new SqlBaseBaseVisitor<Void>() {
       @Override
       public Void visitExpression(SqlBaseParser.ExpressionContext arg) {
-        args.add(arg);
+        if (arg.start.getTokenIndex() <= end) {
+          args.add(arg);
+        }
         return null;
       }
     }.visitChildren(ctx);
     int start = ctx.start.getTokenIndex();
-    String separator = prefix + "json_call(";
+    String marker = prefix + "call" + nativeCalls.size();
+    nativeCalls.put(marker, operator);
+    String separator = marker + "(";
     for (SqlBaseParser.ExpressionContext arg : args) {
-      int end = arg.start.getTokenIndex() - 1;
-      edits.replace(start, end, separator + quotedFragment(start, end) + ", ");
+      int before = arg.start.getTokenIndex() - 1;
+      edits.replace(start, before, separator + quotedFragment(start, before) + ", ");
       visit(arg);
       start = arg.stop.getTokenIndex() + 1;
       separator = ", ";
     }
-    int end = ctx.stop.getTokenIndex();
     edits.replace(start, end, separator + quotedFragment(start, end) + ")");
     return null;
   }
@@ -335,8 +392,9 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
   SqlNode restoreCall(SqlCall call) {
     String name = call.getOperator().getName();
     SqlParserPos pos = call.getParserPosition();
-    if ((prefix + "json_call").equals(name)) {
-      return JSON_CALL.createCall(pos, call.getOperandList());
+    NativeCall nativeCall = nativeCalls.get(name);
+    if (nativeCall != null) {
+      return nativeCall.createCall(pos, call.getOperandList());
     }
     if ((prefix + "trim").equals(name)) {
       return SqlStdOperatorTable.TRIM.createCall(
