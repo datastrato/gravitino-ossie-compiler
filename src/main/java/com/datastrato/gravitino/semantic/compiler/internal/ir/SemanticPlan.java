@@ -129,7 +129,7 @@ public final class SemanticPlan {
     private final List<DimensionLookup> lookups;
     @Nullable private final KeyRelation keyRelation;
     @Nullable private final BoundExpression filter;
-    private final boolean filterBeforeDeduplication;
+    private final boolean requiresOriginalRows;
     private final List<Component> components;
     private final List<DimensionValue> dimensions;
     private final boolean anchor;
@@ -157,13 +157,16 @@ public final class SemanticPlan {
       this.joins = immutable(joins);
       this.filter = filter;
       BoundExpression joinedFilter = getJoinedFilter();
-      this.filterBeforeDeduplication =
-          joinedFilter != null && !BoundExpression.deterministic(joinedFilter.getPhysical());
+      this.requiresOriginalRows =
+          (joinedFilter != null && !BoundExpression.deterministic(joinedFilter.getPhysical()))
+              || this.joins.stream()
+                  .anyMatch(
+                      step -> !BoundExpression.deterministic(step.getCondition().getPhysical()));
       this.lookups =
-          filterBeforeDeduplication
+          requiresOriginalRows
               ? Collections.emptyList()
               : DimensionLookup.plan(this.joins, dimensions, joinedFilter);
-      this.keyRelation = !filterBeforeDeduplication && lookups.isEmpty() ? keyRelation : null;
+      this.keyRelation = !requiresOriginalRows && lookups.isEmpty() ? keyRelation : null;
       this.components = immutable(components);
       this.dimensions = immutable(dimensions);
       this.anchor = anchor;
@@ -249,10 +252,10 @@ public final class SemanticPlan {
     }
 
     /**
-     * @return whether the filter needs the original joined rows because its result can vary
+     * @return whether a join condition or joined filter can vary between rows with the same keys
      */
-    public boolean filtersBeforeDeduplication() {
-      return filterBeforeDeduplication;
+    public boolean requiresOriginalRows() {
+      return requiresOriginalRows;
     }
 
     /**

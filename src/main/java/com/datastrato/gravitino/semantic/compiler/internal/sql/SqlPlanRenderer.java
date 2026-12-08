@@ -269,7 +269,7 @@ public final class SqlPlanRenderer {
         filter = mapIdentifiers(filter, field -> outerFields.getOrDefault(field.names, field));
       }
     } else if (branch.getJoins().isEmpty()
-        || (branch.isAnchor() && branch.filtersBeforeDeduplication())) {
+        || (branch.isAnchor() && branch.requiresOriginalRows())) {
       rows = joinSteps(rows, branch.getJoins());
       for (DimensionValue dimension : branch.getDimensions()) {
         SqlNode expression = dimension.getExpression().getPhysical();
@@ -285,11 +285,11 @@ public final class SqlPlanRenderer {
       for (DimensionValue dimension : branch.getDimensions()) {
         homeColumns(dimension.getExpression().getPhysical(), home, keyColumns);
       }
+      if (branch.requiresOriginalRows()) {
+        return aggregateJoinedRows(branch, rows, keyColumns, filter);
+      }
       if (joinedFilter) {
         homeColumns(filter, home, keyColumns);
-      }
-      if (branch.filtersBeforeDeduplication()) {
-        return aggregateFilteredRows(branch, rows, keyColumns, filter);
       }
       List<SqlNode> keyProjection = new ArrayList<>();
       for (String key : keyColumns) {
@@ -351,9 +351,12 @@ public final class SqlPlanRenderer {
     return rows;
   }
 
-  private SqlNode aggregateFilteredRows(
-      Branch branch, BoundRelation rows, Set<String> homeFields, SqlNode filter) {
+  private SqlNode aggregateJoinedRows(
+      Branch branch, BoundRelation rows, Set<String> homeFields, @Nullable SqlNode filter) {
     String home = branch.getHomeDataset();
+    if (filter != null) {
+      homeColumns(filter, home, homeFields);
+    }
     Set<String> measureInputs = new LinkedHashSet<>();
     for (Component component : branch.getComponents()) {
       homeColumns(component.getAggregate().getPhysical(), home, measureInputs);

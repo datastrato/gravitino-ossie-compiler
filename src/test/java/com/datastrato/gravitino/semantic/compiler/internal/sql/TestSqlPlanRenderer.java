@@ -24,6 +24,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import javax.annotation.Nullable;
+import org.apache.calcite.sql.JoinType;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlJoin;
@@ -37,9 +39,9 @@ class TestSqlPlanRenderer {
   private static final String NULL_SAFE_REGION_JOIN =
       "customers.region_id IS NOT DISTINCT FROM regions.id";
 
-  private static BoundExpression bound(String text) {
+  private static BoundExpression bound(String text, String... datasets) {
     SqlNode node = TrinoDialect.INSTANCE.parseExpression(text, "test");
-    return new BoundExpression(node, node, Set.of());
+    return new BoundExpression(node, node, Set.of(datasets));
   }
 
   @Test
@@ -236,9 +238,10 @@ class TestSqlPlanRenderer {
     }
   }
 
-  private static SemanticPlan filteredOrderCounts(
-      String condition, List<SemanticPlan.DimensionValue> dimensions) {
-    SqlNode predicate = TrinoDialect.INSTANCE.parseExpression(condition, "filter");
+  private static SemanticPlan orderCounts(
+      BoundExpression join,
+      @Nullable BoundExpression filter,
+      List<SemanticPlan.DimensionValue> dimensions) {
     SemanticPlan.Branch branch =
         new SemanticPlan.Branch(
             "orders",
@@ -249,11 +252,11 @@ class TestSqlPlanRenderer {
                     "customers",
                     "LEFT",
                     "customers",
-                    bound("orders.customer_id = customers.id"),
+                    join,
                     List.of(),
-                    true)),
+                    filter != null && filter.getDatasets().contains("customers"))),
             new SemanticPlan.KeyRelation(List.of("orders.customer_id")),
-            new BoundExpression(predicate, predicate, Set.of("customers")),
+            filter,
             List.of(
                 new SemanticPlan.Component("c0", bound("COUNT(*)")),
                 new SemanticPlan.Component("c1", bound("SUM(orders.amount)"))),
@@ -275,10 +278,7 @@ class TestSqlPlanRenderer {
         outputs);
   }
 
-  @Test
-  void evaluatesVolatileFiltersOnJoinedOrdersBeforeDeduplication() {
-    String condition = "customers.region = 'EAST' AND rand() < 0.5";
-    SemanticPlan plan = filteredOrderCounts(condition, List.of());
+  private static SqlSelect assertJoinsNumberedOrders(SemanticPlan plan) {
     assertNull(plan.getBranches().get(0).getKeyRelation());
     SqlSelect result = (SqlSelect) new SqlPlanRenderer(TrinoDialect.INSTANCE).render(plan);
     SqlSelect totals = ((SqlCall) result.getFrom()).operand(0);
@@ -291,16 +291,66 @@ class TestSqlPlanRenderer {
             .renderQuery(orders)
             .contains("ROW_NUMBER() OVER () AS \"_fact_row\""));
     assertFalse(orders.isDistinct());
-    assertEquals(bound(condition).getPhysical().toString(), matches.getWhere().toString());
-    assertEquals(1, perFact.getGroup().size());
+    SqlIdentifier source = ((SqlCall) orders.getFrom()).operand(0);
+    assertEquals(List.of("orders"), source.names);
+    assertEquals(1 + plan.getCombineKeys().size(), perFact.getGroup().size());
     assertEquals(List.of("orders", "_fact_row"), ((SqlIdentifier) perFact.getGroup().get(0)).names);
+    return matches;
+  }
+
+  @Test
+  void evaluatesVolatileFiltersOnJoinedOrdersBeforeDeduplication() {
+    BoundExpression filter = bound("customers.region = 'EAST' AND rand() < 0.5", "customers");
+    SqlSelect matches =
+        assertJoinsNumberedOrders(
+            orderCounts(bound("orders.customer_id = customers.id"), filter, List.of()));
+    assertEquals(filter.getPhysical().toString(), matches.getWhere().toString());
+  }
+
+  @Test
+  void numbersOrdersBeforeJoiningOnAVolatileRelationshipFieldWithoutAFilter() {
+    SqlNode expanded =
+        bound("CASE WHEN rand() < 0.5 THEN orders.customer_id END = customers.id").getPhysical();
+    BoundExpression condition =
+        bound("orders.sampled_customer_id = customers.id").withPhysical(expanded);
+    SemanticPlan plan =
+        orderCounts(
+            condition,
+            null,
+            List.of(new SemanticPlan.DimensionValue("region", bound("customers.region"))));
+
+    SqlSelect matches = assertJoinsNumberedOrders(plan);
+    SqlJoin join = (SqlJoin) matches.getFrom();
+    assertEquals(JoinType.LEFT, join.getJoinType());
+    assertEquals(expanded.toString(), join.getCondition().toString());
+    assertNull(matches.getWhere());
+  }
+
+  @Test
+  void numberedOrdersProvideColumnsUsedOnlyByAHomeFilter() {
+    BoundExpression filter = bound("orders.paid", "orders");
+    SemanticPlan plan =
+        orderCounts(
+            bound("CASE WHEN rand() < 0.5 THEN orders.customer_id END = customers.id"),
+            filter,
+            List.of(new SemanticPlan.DimensionValue("region", bound("customers.region"))));
+    SqlSelect matches = assertJoinsNumberedOrders(plan);
+    SqlSelect orders = ((SqlCall) ((SqlJoin) matches.getFrom()).getLeft()).operand(0);
+    assertTrue(
+        orders.getSelectList().getList().stream()
+            .anyMatch(
+                column ->
+                    column instanceof SqlIdentifier
+                        && ((SqlIdentifier) column).names.equals(List.of("orders", "paid"))));
+    assertEquals(filter.getPhysical().toString(), matches.getWhere().toString());
   }
 
   @Test
   void countsIdenticalOrdersOncePerQualifyingGroup() throws SQLException {
     SemanticPlan plan =
-        filteredOrderCounts(
-            "customers.id IS NULL OR rand() < customers.keep_rate",
+        orderCounts(
+            bound("orders.customer_id = customers.id"),
+            bound("customers.id IS NULL OR rand() < customers.keep_rate", "customers"),
             List.of(
                 new SemanticPlan.DimensionValue(
                     "amount", bound("COALESCE(customers.region, 'NONE')")),
@@ -342,6 +392,18 @@ class TestSqlPlanRenderer {
     String predicate =
         NULL_SAFE_REGION_JOIN + " AND COALESCE(regions.id, -1) = customers.region_id";
     assertEquals(1, revenueByRegion("LEFT", predicate).getLookups().size());
+  }
+
+  @Test
+  void checksTheExpressionOfALaterJoinBeforeSharingItsLookup() {
+    String key = "THEN CAST(customers.region_id AS BIGINT) END = regions.id";
+    assertEquals(
+        1,
+        revenueByRegion("INNER", "CASE WHEN customers.region_id > 0 " + key).getLookups().size());
+    SemanticPlan.Branch branch =
+        revenueByRegion("INNER", "CASE WHEN COALESCE(rand(), 0.0) < 0.5 " + key);
+    assertTrue(branch.getLookups().isEmpty());
+    assertNull(branch.getKeyRelation());
   }
 
   @Test

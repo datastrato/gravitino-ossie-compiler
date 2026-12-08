@@ -10,9 +10,11 @@ import java.util.List;
 import java.util.Set;
 import javax.annotation.Nullable;
 import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlDataTypeSpec;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlUnresolvedFunction;
 import org.apache.calcite.sql.util.SqlShuttle;
 
@@ -42,16 +44,29 @@ public final class BoundExpression {
    * @return whether this bound expression can be evaluated before deduplication
    */
   public static boolean deterministic(SqlNode node) {
-    if (node instanceof SqlIdentifier || node instanceof SqlLiteral) {
+    if (node instanceof SqlIdentifier
+        || node instanceof SqlLiteral
+        || node instanceof SqlDataTypeSpec) {
       return true;
+    }
+    if (node instanceof SqlNodeList) {
+      // CASE stores its WHEN and THEN expressions in lists.
+      return ((SqlNodeList) node).getList().stream().allMatch(BoundExpression::deterministic);
     }
     if (!(node instanceof SqlCall)) {
       return false;
     }
     SqlCall call = (SqlCall) node;
-    if (call.getOperator() instanceof SqlUnresolvedFunction
-        || !call.getOperator().isDeterministic()
-        || call.getOperator().isDynamicFunction()) {
+    if (call.getOperator() instanceof SqlUnresolvedFunction) {
+      // Calcite parses the SQL special form COALESCE as an unresolved function.
+      SqlIdentifier name = ((SqlUnresolvedFunction) call.getOperator()).getNameAsId();
+      if (!name.isSimple()
+          || name.isComponentQuoted(0)
+          || !"COALESCE".equalsIgnoreCase(name.getSimple())) {
+        return false;
+      }
+    }
+    if (!call.getOperator().isDeterministic() || call.getOperator().isDynamicFunction()) {
       return false;
     }
     return call.getOperandList().stream().allMatch(arg -> arg == null || deterministic(arg));
