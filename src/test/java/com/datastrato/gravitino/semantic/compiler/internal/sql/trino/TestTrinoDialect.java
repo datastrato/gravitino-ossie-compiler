@@ -66,6 +66,19 @@ class TestTrinoDialect {
   }
 
   @Test
+  void requiresASingleReadOnlyStatementForTimeZoneSources() {
+    for (String source :
+        List.of(
+            "DELETE FROM events WHERE event_ts AT TIME ZONE 'UTC' IS NULL",
+            "SELECT event_ts AT TIME ZONE 'UTC' FROM events; SELECT 1")) {
+      DialectException error =
+          assertThrows(DialectException.class, () -> TrinoDialect.INSTANCE.parseSource(source));
+      assertEquals("E_INVALID_MODEL", error.getCode(), source);
+      assertEquals("source", error.getLocation(), source);
+    }
+  }
+
+  @Test
   void rendersNullSafeEquality() {
     SqlNode equality =
         TrinoDialect.INSTANCE.nullSafeEquals(

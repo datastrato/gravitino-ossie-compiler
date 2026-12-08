@@ -13,6 +13,7 @@ import com.datastrato.gravitino.semantic.compiler.internal.binding.BoundExpressi
 import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.trino.TrinoDialect;
+import io.trino.sql.parser.SqlParser;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -55,6 +56,38 @@ class TestSqlPlanRenderer {
     assertEquals(
         "SELECT 40 + 2 AS \"value\"\nORDER BY \"value\" DESC NULLS FIRST\nLIMIT 1;",
         TrinoDialect.INSTANCE.renderQuery(statement));
+  }
+
+  @Test
+  void rendersTimeZoneConversionInsideAnInlineSource() {
+    SemanticPlan.Branch branch =
+        new SemanticPlan.Branch(
+            "activity",
+            List.of(),
+            null,
+            null,
+            List.of(),
+            List.of(new SemanticPlan.DimensionValue("utc_ts", bound("activity.utc_ts"))),
+            true);
+    List<String> outputs = List.of("utc_ts");
+    SemanticPlan plan =
+        new SemanticPlan(
+            List.of(branch), outputs, List.of(), List.of(), List.of(), null, null, outputs);
+    String source = "SELECT event_ts AT TIME ZONE 'UTC' AS utc_ts FROM events";
+    SqlPlanRenderer renderer =
+        new SqlPlanRenderer(TrinoDialect.INSTANCE, Map.of("activity", source));
+    String sql = TrinoDialect.INSTANCE.renderQuery(renderer.render(plan));
+
+    SqlParser trino = new SqlParser();
+    String expected =
+        "SELECT \"b_activity\".\"utc_ts\" FROM ("
+            + "SELECT DISTINCT \"activity\".\"utc_ts\" AS \"utc_ts\" FROM ("
+            + "SELECT \"event_ts\" AT TIME ZONE 'UTC' AS \"utc_ts\" FROM \"events\""
+            + ") AS \"activity\") AS \"b_activity\"";
+    assertEquals(
+        trino.createStatement(expected),
+        trino.createStatement(sql.substring(0, sql.length() - 1)),
+        sql);
   }
 
   @Test

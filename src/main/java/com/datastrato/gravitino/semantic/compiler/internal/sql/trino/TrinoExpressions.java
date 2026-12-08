@@ -3,8 +3,8 @@
  */
 package com.datastrato.gravitino.semantic.compiler.internal.sql.trino;
 
-import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteExpressions;
 import java.util.Locale;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.calcite.sql.SqlBinaryOperator;
@@ -14,7 +14,7 @@ import org.apache.calcite.sql.SqlLambda;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.util.SqlShuttle;
 
-/** Maps Trino's postfix time-zone production into the Calcite expression tree. */
+/** Preserves Trino's postfix time-zone operator when parsing expressions and queries in Calcite. */
 final class TrinoExpressions {
   private static final String STRING = "'(?:''|[^'])*'";
   private static final String COMMENT = "--[^\\r\\n]*|/\\*[\\s\\S]*?\\*/";
@@ -39,9 +39,9 @@ final class TrinoExpressions {
 
   private TrinoExpressions() {}
 
-  static SqlNode parse(CalciteExpressions parser, String text, String location) {
+  static SqlNode parse(String text, Function<String, SqlNode> parser) {
     if (text == null || !text.toUpperCase(Locale.ROOT).contains("ZONE")) {
-      return parser.expression(text, location);
+      return parser.apply(text);
     }
     // A subscript has the same postfix binding here. Its synthetic operand distinguishes it
     // from genuine array subscripts, including nested ones. No model text is used as an operator.
@@ -59,12 +59,12 @@ final class TrinoExpressions {
       }
     }
     if (rewritten.length() == 0) {
-      return parser.expression(text, location);
+      return parser.apply(text);
     }
     tokens.appendTail(rewritten);
     final String zoneMarker = marker;
     return parser
-        .expression(rewritten.toString(), location)
+        .apply(rewritten.toString())
         .accept(
             new SqlShuttle() {
               @Override

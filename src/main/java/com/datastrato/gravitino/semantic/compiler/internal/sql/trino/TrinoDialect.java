@@ -96,7 +96,12 @@ public final class TrinoDialect implements Dialect {
 
   @Override
   public SqlNode parseExpression(String text, String location) {
-    return TrinoExpressions.parse(expressions, text, location);
+    return TrinoExpressions.parse(text, sql -> expressions.expression(sql, location));
+  }
+
+  @Override
+  public SqlNode parseInlineQuery(String source) {
+    return TrinoExpressions.parse(source, sql -> Dialect.parseReadOnlyQuery(sql, CONFIG));
   }
 
   @Override
