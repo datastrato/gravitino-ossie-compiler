@@ -120,7 +120,8 @@ public final class TrinoDialect implements Dialect {
                 nested
                     ? writer.startList("(", ")")
                     : writer.startList(SqlWriter.FrameTypeEnum.SIMPLE, "", "");
-            call.operand(0).unparse(writer, between.getLeftPrec(), 0);
+            // IN and LIKE share BETWEEN's precedence and need parentheses in every operand.
+            call.operand(0).unparse(writer, 0, between.getRightPrec());
             writer.sep(between.isNegated() ? "NOT BETWEEN" : "BETWEEN");
             call.operand(1).unparse(writer, 0, between.getRightPrec());
             writer.sep("AND");

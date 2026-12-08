@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import org.apache.calcite.sql.SqlBinaryOperator;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlCharStringLiteral;
+import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlLambda;
 import org.apache.calcite.sql.SqlLiteral;
@@ -39,8 +40,10 @@ final class TrinoExpressions {
       String.join(
           TRIVIA, "\\bAT\\b", "TIME\\b", "ZONE\\b", "(?<zone>" + STRING + "|" + INTERVAL + ")");
   private static final String DECIMAL = "\\bDECIMAL\\b" + TRIVIA + "(?<decimal>" + STRING + ")";
-  // Calcite's grammar reads the third argument as a time unit, which drops a column reference.
-  private static final String DATE_DIFF = "\\b(?<datediff>DATE_DIFF)\\b(?=" + TRIVIA + "\\()";
+  // Only a bare DATE_DIFF uses Calcite's special time-unit grammar. A name after a dot
+  // is already parsed as an ordinary qualified function and must keep its catalog and schema.
+  private static final String DATE_DIFF =
+      "(?:\\." + TRIVIA + "DATE_DIFF|\\b(?<datediff>DATE_DIFF))\\b(?=" + TRIVIA + "\\()";
   private static final String BINARY = "\\bX'(?<hex>[a-f0-9\\s]*)'";
   // Calcite reserves these names but accepts them as quoted custom EXTRACT fields.
   private static final String ZONE_FIELD =
@@ -73,6 +76,7 @@ final class TrinoExpressions {
     String zoneMarker = prefix + "time_zone";
     String decimalMarker = prefix + "decimal";
     String dateDiffMarker = prefix + "date_diff";
+    int prefixLength = prefix.length();
     Matcher tokens = TOKEN.matcher(text);
     StringBuffer rewritten = new StringBuffer();
     while (tokens.find()) {
@@ -84,7 +88,7 @@ final class TrinoExpressions {
         // Let Calcite validate the number, but keep the original spelling and explicit type.
         replacement = decimalMarker + "(" + tokens.group() + ", " + tokens.group("decimal") + ")";
       } else if (tokens.group("datediff") != null) {
-        replacement = dateDiffMarker;
+        replacement = prefix + tokens.group("datediff");
       } else if (tokens.group("field") != null) {
         replacement =
             tokens.group().substring(0, tokens.start("field") - tokens.start())
@@ -106,6 +110,15 @@ final class TrinoExpressions {
         .apply(rewritten.toString())
         .accept(
             new SqlShuttle() {
+              @Override
+              public SqlNode visit(SqlIdentifier name) {
+                // An alias or CTE followed by its column list has the same token prefix as a call.
+                if (name.isSimple() && dateDiffMarker.equalsIgnoreCase(name.getSimple())) {
+                  return name.setName(0, name.getSimple().substring(prefixLength));
+                }
+                return name;
+              }
+
               @Override
               public SqlNode visit(SqlCall call) {
                 if (decimalMarker.equalsIgnoreCase(call.getOperator().getName())) {

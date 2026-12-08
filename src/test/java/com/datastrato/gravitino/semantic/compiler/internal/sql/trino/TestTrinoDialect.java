@@ -100,6 +100,17 @@ class TestTrinoDialect {
   }
 
   @Test
+  void preservesPredicateOperandsOfBetween() {
+    for (String text :
+        List.of(
+            "(x IN (1, 2)) BETWEEN FALSE AND TRUE",
+            "(x LIKE 'a%') NOT BETWEEN FALSE AND TRUE",
+            "TRUE BETWEEN (x IN (1, 2)) AND (s LIKE 'a%')")) {
+      assertTrinoRoundTrip(text);
+    }
+  }
+
+  @Test
   void leavesNiladicFunctionsUnboundButResolvesQuotedColumns() {
     SqlNode expression =
         TrinoDialect.INSTANCE.parseExpression(
@@ -154,6 +165,28 @@ class TestTrinoDialect {
     assertEquals(
         "DATE_DIFF('day', orders.order_date, orders.ship_date)",
         TrinoDialect.INSTANCE.render(rewritten).replace("\"", ""));
+  }
+
+  @Test
+  void preservesQualifiedDateDiffCalls() {
+    assertTrinoRoundTrip("sales.custom.date_diff('day', a, b)");
+    assertTrinoRoundTrip("sales.custom . /* gap */ DaTe_DiFf('day', a, b)");
+    assertTrinoRoundTrip("sales.custom.\"date_diff\"('day', a, b)");
+    assertTrinoRoundTrip("sales.custom.date_diff('day', a, b) + date_diff('day', a, b)");
+  }
+
+  @Test
+  void preservesDateDiffAsARelationNameWithAColumnList() {
+    for (String query :
+        List.of(
+            "SELECT date_diff.days FROM (SELECT 3) AS date_diff(days)",
+            "WITH DaTe_DiFf(days) AS (SELECT 3) SELECT days FROM DaTe_DiFf")) {
+      String sql = TrinoDialect.INSTANCE.renderQuery(TrinoDialect.INSTANCE.parseSource(query));
+      assertEquals(
+          reference.createStatement(query),
+          reference.createStatement(sql.substring(0, sql.length() - 1)),
+          sql);
+    }
   }
 
   @Test
