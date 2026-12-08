@@ -385,6 +385,37 @@ class TestTrinoDialect {
   }
 
   @Test
+  void preservesSignedZeroAndDoubleRoundingInScientificLiterals() {
+    String roundedUp = "1.000000000000000111022302462515654042363166809082031250001e0";
+    for (String expression :
+        List.of("1e0 / -0e0 < 0e0", "ROW(-.0e-2, -0.0E+0, 1.e2)", roundedUp + " > 1e0")) {
+      assertTrinoRoundTrip(expression);
+      assertQueryRoundTrip("SELECT " + expression);
+    }
+  }
+
+  @Test
+  void supportsTrino478ArrayConstructorsAndColumnNames() {
+    String input = "SELECT [[1, 2], [3, 4]][2][1], cardinality([]), execute FROM t";
+    String canonical =
+        "SELECT ARRAY[ARRAY[1, 2], ARRAY[3, 4]][2][1], cardinality(ARRAY[]), \"execute\" FROM t";
+    String sql = TrinoDialect.INSTANCE.renderQuery(TrinoDialect.INSTANCE.parseSource(input));
+    assertEquals(
+        reference.createStatement(canonical),
+        reference.createStatement(sql.substring(0, sql.length() - 1)));
+  }
+
+  @Test
+  void distinguishesAutomaticGroupingColumnListsAndRowValues() {
+    String query = "SELECT COUNT(*) FROM t GROUP BY AUTO";
+    String sql = TrinoDialect.INSTANCE.renderQuery(TrinoDialect.INSTANCE.parseSource(query));
+    assertTrue(sql.contains("GROUP BY AUTO"), sql);
+    assertQueryRoundTrip("SELECT COUNT(*) FROM t GROUP BY \"auto\"");
+    assertQueryRoundTrip("SELECT a, b FROM t GROUP BY (a, b)");
+    assertQueryRoundTrip("SELECT ROW(a, b) FROM t GROUP BY ROW(a, b)");
+  }
+
+  @Test
   void distinguishesArrayFilterAndIdentifiersFromAggregateKeywords() {
     assertTrinoRoundTrip("filter(xs, x -> x > 0)");
     assertTrinoRoundTrip("count(*) FILTER (WHERE cardinality(filter(xs, x -> x > 0)) > 0)");

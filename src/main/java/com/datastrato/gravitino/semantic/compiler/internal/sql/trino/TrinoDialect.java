@@ -149,7 +149,7 @@ public final class TrinoDialect implements Dialect {
             // Calcite assigns the call position to its implicit space. A supplied trim
             // character, even a single space, has different semantics from default whitespace.
             call.getOperator().unparse(writer, call, leftPrec, rightPrec);
-          } else if (call.getKind() == SqlKind.ROW) {
+          } else if (call.getOperator() == SqlStdOperatorTable.ROW) {
             SqlWriter.Frame frame = writer.startFunCall("ROW");
             for (SqlNode field : call.getOperandList()) {
               writer.sep(",");

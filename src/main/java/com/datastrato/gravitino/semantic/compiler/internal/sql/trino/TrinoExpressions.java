@@ -120,7 +120,13 @@ final class TrinoExpressions {
     while (lower.contains(prefix)) {
       prefix += "_";
     }
-    text = TrinoSyntax.normalizeNumbers(text, prefix + "decimal_point");
+    text = TrinoSyntax.normalizeNumbers(text, prefix + "number");
+    if ("E_INVALID_MODEL".equals(errorCode)) {
+      // Recognize query clauses before Calcite can accept them with another meaning,
+      // such as GROUP BY AUTO interpreted as a reference to a column named "auto".
+      TrinoSyntax syntax = TrinoSyntax.adapt(text, prefix, errorCode, location);
+      return parseCalcite(syntax == null ? text : syntax.sql(), parser, prefix, syntax);
+    }
     try {
       return parseCalcite(text, parser, prefix, null);
     } catch (DialectException failure) {
@@ -137,7 +143,7 @@ final class TrinoExpressions {
     String lower = text.toLowerCase(Locale.ROOT);
     String zoneMarker = prefix + "time_zone";
     String decimalMarker = prefix + "decimal";
-    String pointMarker = prefix + "decimal_point";
+    String numberMarker = prefix + "number";
     String jsonMarker = prefix + "json";
     String dateDiffMarker = prefix + "date_diff";
     int prefixLength = prefix.length();
@@ -152,7 +158,7 @@ final class TrinoExpressions {
         // Let Calcite validate the number, but keep the original spelling and explicit type.
         replacement = decimalMarker + "(" + tokens.group() + ", " + tokens.group("decimal") + ")";
       } else if (tokens.group("point") != null) {
-        replacement = pointMarker + "('" + tokens.group() + "')";
+        replacement = numberMarker + "('" + tokens.group() + "')";
       } else if (tokens.group("json") != null) {
         replacement = jsonMarker + "(" + tokens.group("json") + ")";
       } else if (tokens.group("datediff") != null) {
@@ -175,7 +181,7 @@ final class TrinoExpressions {
     if (rewritten.length() == 0
         && syntax == null
         && !lower.contains("case")
-        && !lower.contains(pointMarker)) {
+        && !lower.contains(numberMarker)) {
       return parsed;
     }
     return parsed.accept(
@@ -199,14 +205,15 @@ final class TrinoExpressions {
             if (call instanceof SqlCase) {
               call = restoreCase((SqlCase) call);
             }
-            if (pointMarker.equalsIgnoreCase(call.getOperator().getName())) {
-              // Keep the numeric token so unary minus still parses as part of a Trino
-              // literal. Calcite would otherwise unparse the zero scale as an integer.
+            if (numberMarker.equalsIgnoreCase(call.getOperator().getName())) {
+              // Trino uses the token to distinguish integer, decimal and double, retain
+              // negative zero, and round a double from all of its significant digits.
               SqlCharStringLiteral text = call.operand(0);
               String spelling = text.getValueAs(String.class);
               BigDecimal number = new BigDecimal(spelling.replace("_", ""));
+              boolean exact = spelling.indexOf('e') < 0 && spelling.indexOf('E') < 0;
               return new SqlNumericLiteral(
-                  number, number.precision(), number.scale(), true, call.getParserPosition()) {
+                  number, number.precision(), number.scale(), exact, call.getParserPosition()) {
                 @Override
                 public String toValue() {
                   return spelling;

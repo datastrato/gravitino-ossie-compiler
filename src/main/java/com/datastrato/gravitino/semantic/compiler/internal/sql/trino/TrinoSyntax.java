@@ -4,10 +4,10 @@
 package com.datastrato.gravitino.semantic.compiler.internal.sql.trino;
 
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
+import com.datastrato.gravitino.semantic.compiler.internal.sql.trino.grammar.SqlBaseBaseVisitor;
+import com.datastrato.gravitino.semantic.compiler.internal.sql.trino.grammar.SqlBaseLexer;
+import com.datastrato.gravitino.semantic.compiler.internal.sql.trino.grammar.SqlBaseParser;
 import com.google.common.collect.ImmutableSet;
-import io.trino.grammar.sql.SqlBaseBaseVisitor;
-import io.trino.grammar.sql.SqlBaseLexer;
-import io.trino.grammar.sql.SqlBaseParser;
 import java.math.BigInteger;
 import java.util.HashMap;
 import java.util.List;
@@ -34,22 +34,27 @@ import org.apache.calcite.sql.SqlOrderBy;
 import org.apache.calcite.sql.SqlSpecialOperator;
 import org.apache.calcite.sql.SqlUserDefinedTypeNameSpec;
 import org.apache.calcite.sql.SqlWriter;
+import org.apache.calcite.sql.fun.SqlInternalOperators;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.fun.SqlTrimFunction;
 import org.apache.calcite.sql.parser.SqlAbstractParserImpl;
 import org.apache.calcite.sql.parser.SqlParser;
 import org.apache.calcite.sql.parser.SqlParserPos;
 
-/** Adapts native syntax that Calcite cannot parse, using the Java 8 Trino grammar. */
+/** Adapts Trino 478 syntax that Calcite rejects or interprets differently. */
 final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
   static final SqlSpecialOperator WITH_TIES = new SqlSpecialOperator("WITH TIES", SqlKind.OTHER);
+
+  private enum Grouping {
+    AUTO
+  }
 
   // Keep Calcite's existing validation for the standard literal forms we already support.
   private static final Set<String> STANDARD_LITERALS =
       ImmutableSet.of("DECIMAL", "DATE", "TIME", "TIMESTAMP", "JSON");
 
-  private static final Pattern NONSTANDARD_NUMBER =
-      Pattern.compile("[0-9]_[0-9]|\\b0[xob]", Pattern.CASE_INSENSITIVE);
+  private static final Pattern NATIVE_NUMBER =
+      Pattern.compile("[0-9]_[0-9]|\\b0[xob]|[0-9.]e[+-]?[0-9]", Pattern.CASE_INSENSITIVE);
 
   private final SqlAbstractParserImpl.Metadata keywords = SqlParser.create("").getMetadata();
   private final CommonTokenStream tokens;
@@ -70,19 +75,18 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
 
   // Calcite can accept the beginning of a Trino integer as a value and the rest as a SELECT alias.
   // Normalize before attempting either parser, including row counts and decimal fractions.
-  static String normalizeNumbers(String sql, String pointMarker) {
-    if (!NONSTANDARD_NUMBER.matcher(sql).find()) {
+  static String normalizeNumbers(String sql, String numberMarker) {
+    if (!NATIVE_NUMBER.matcher(sql).find()) {
       return sql;
     }
     SqlBaseLexer lexer = new SqlBaseLexer(CharStreams.fromString(sql));
     StringBuilder result = new StringBuilder(sql.length());
     for (Token token = lexer.nextToken(); token.getType() != Token.EOF; token = lexer.nextToken()) {
       String value = token.getText();
-      // Token numbers differ across grammar releases. The embedding engine can supply the lexer.
-      String kind = lexer.getVocabulary().getSymbolicName(token.getType());
-      if ("DECIMAL_VALUE".equals(kind) && value.indexOf('_') >= 0) {
-        value = pointMarker + "('" + value + "')";
-      } else if ("INTEGER_VALUE".equals(kind)) {
+      if (token.getType() == SqlBaseLexer.DOUBLE_VALUE
+          || (token.getType() == SqlBaseLexer.DECIMAL_VALUE && value.indexOf('_') >= 0)) {
+        value = numberMarker + "('" + value + "')";
+      } else if (token.getType() == SqlBaseLexer.INTEGER_VALUE) {
         value = decimalInteger(value.replace("_", ""));
       }
       result.append(value);
@@ -111,7 +115,7 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
     return new BigInteger(value.substring(2), radix).toString();
   }
 
-  /** Only retry a rejected input when the native grammar recognizes its structure. */
+  /** Only adapt syntax that the native grammar recognizes. */
   @Nullable
   static TrinoSyntax adapt(String sql, String prefix, String errorCode, String location) {
     CommonTokenStream tokens = new CommonTokenStream(new SqlBaseLexer(CharStreams.fromString(sql)));
@@ -134,6 +138,29 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
 
   String sql() {
     return edits.getText();
+  }
+
+  @Override
+  public Void visitArrayConstructor(SqlBaseParser.ArrayConstructorContext ctx) {
+    if (ctx.ARRAY() == null) {
+      edits.insertBefore(ctx.start, "ARRAY");
+    }
+    return super.visitArrayConstructor(ctx);
+  }
+
+  @Override
+  public Void visitAuto(SqlBaseParser.AutoContext ctx) {
+    edits.replace(ctx.start, prefix + "auto()");
+    return null;
+  }
+
+  @Override
+  public Void visitSingleGroupingSet(SqlBaseParser.SingleGroupingSetContext ctx) {
+    if (ctx.groupingSet().expression().size() > 1) {
+      // GROUP BY (a, b) groups by two expressions. GROUP BY ROW(a, b) groups by one.
+      edits.replace(ctx.start, prefix + "group_keys(");
+    }
+    return super.visitSingleGroupingSet(ctx);
   }
 
   @Override
@@ -243,12 +270,7 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
       // Attach the flag to this query's ORDER BY, so nested FETCH clauses stay independent.
       String marker = prefix + (ctx.fetchFirst == null ? "ties_default" : "ties");
       Token clause = (ctx.OFFSET() == null ? ctx.FETCH() : ctx.OFFSET()).getSymbol();
-      int previous = clause.getTokenIndex() - 1;
-      while (tokens.get(previous).getChannel() != Token.DEFAULT_CHANNEL) {
-        previous--;
-      }
-      boolean ordered = previous > ctx.queryTerm().stop.getTokenIndex();
-      edits.insertBefore(clause, (ordered ? ", " : " ORDER BY ") + marker + "() ");
+      edits.insertBefore(clause, (ctx.orderBy() == null ? " ORDER BY " : ", ") + marker + "() ");
       edits.replace(ctx.WITH().getSymbol(), ctx.TIES().getSymbol(), "ONLY");
     }
     return super.visitQueryNoWith(ctx);
@@ -276,6 +298,12 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
   SqlNode restoreCall(SqlCall call) {
     String name = call.getOperator().getName();
     SqlParserPos pos = call.getParserPosition();
+    if ((prefix + "auto").equals(name)) {
+      return SqlLiteral.createSymbol(Grouping.AUTO, pos);
+    }
+    if ((prefix + "group_keys").equals(name)) {
+      return SqlInternalOperators.ANONYMOUS_ROW.createCall(pos, call.getOperandList());
+    }
     if ((prefix + "trim").equals(name)) {
       return SqlStdOperatorTable.TRIM.createCall(
           pos,
