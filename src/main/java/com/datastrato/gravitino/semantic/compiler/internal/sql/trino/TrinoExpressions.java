@@ -14,15 +14,18 @@ import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlLambda;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.fun.SqlLibraryOperators;
 import org.apache.calcite.sql.util.SqlShuttle;
 
 /**
  * Preserves Trino literals and postfix time zones when parsing expressions and queries in Calcite.
  */
 final class TrinoExpressions {
-  private static final String STRING = "'(?:''|[^'])*'";
+  private static final String STRING = "'(?:[^']++|'')*+'";
+  // Possessive repetition keeps long literals from recursing once per character.
+  private static final String DOUBLE_QUOTED = "\"(?:[^\"]++|\"\")*+\"";
   private static final String COMMENT = "--[^\\r\\n]*|/\\*[\\s\\S]*?\\*/";
-  private static final String TRIVIA = "(?:\\s++|" + COMMENT + ")*";
+  private static final String TRIVIA = "(?:\\s++|" + COMMENT + ")*+";
   private static final String UNIT = "(?:YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)\\b";
   private static final String INTERVAL =
       String.join(TRIVIA, "INTERVAL\\b", "(?:[+-]" + TRIVIA + ")?" + STRING, UNIT)
@@ -36,6 +39,8 @@ final class TrinoExpressions {
       String.join(
           TRIVIA, "\\bAT\\b", "TIME\\b", "ZONE\\b", "(?<zone>" + STRING + "|" + INTERVAL + ")");
   private static final String DECIMAL = "\\bDECIMAL\\b" + TRIVIA + "(?<decimal>" + STRING + ")";
+  // Calcite's grammar reads the third argument as a time unit, which drops a column reference.
+  private static final String DATE_DIFF = "\\b(?<datediff>DATE_DIFF)\\b(?=" + TRIVIA + "\\()";
   private static final String BINARY = "\\bX'(?<hex>[a-f0-9\\s]*)'";
   // Calcite reserves these names but accepts them as quoted custom EXTRACT fields.
   private static final String ZONE_FIELD =
@@ -43,7 +48,7 @@ final class TrinoExpressions {
   private static final Pattern TOKEN =
       Pattern.compile(
           String.join(
-              "|", STRING, "\"(?:\"\"|[^\"])*\"", COMMENT, POSTFIX, DECIMAL, BINARY, ZONE_FIELD),
+              "|", STRING, DOUBLE_QUOTED, COMMENT, POSTFIX, DECIMAL, DATE_DIFF, BINARY, ZONE_FIELD),
           Pattern.CASE_INSENSITIVE);
   private static final SqlBinaryOperator AT_TIME_ZONE =
       new SqlBinaryOperator("AT TIME ZONE", SqlKind.OTHER, 80, true, null, null, null);
@@ -55,7 +60,10 @@ final class TrinoExpressions {
       return parser.apply(null);
     }
     String lower = text.toLowerCase(Locale.ROOT);
-    if (!lower.contains("zone") && !lower.contains("decimal") && !lower.contains("x'")) {
+    if (!lower.contains("zone")
+        && !lower.contains("decimal")
+        && !lower.contains("x'")
+        && !lower.contains("date_diff")) {
       return parser.apply(text);
     }
     String prefix = "__ossie_";
@@ -64,6 +72,7 @@ final class TrinoExpressions {
     }
     String zoneMarker = prefix + "time_zone";
     String decimalMarker = prefix + "decimal";
+    String dateDiffMarker = prefix + "date_diff";
     Matcher tokens = TOKEN.matcher(text);
     StringBuffer rewritten = new StringBuffer();
     while (tokens.find()) {
@@ -74,6 +83,8 @@ final class TrinoExpressions {
       } else if (tokens.group("decimal") != null) {
         // Let Calcite validate the number, but keep the original spelling and explicit type.
         replacement = decimalMarker + "(" + tokens.group() + ", " + tokens.group("decimal") + ")";
+      } else if (tokens.group("datediff") != null) {
+        replacement = dateDiffMarker;
       } else if (tokens.group("field") != null) {
         replacement =
             tokens.group().substring(0, tokens.start("field") - tokens.start())
@@ -101,6 +112,14 @@ final class TrinoExpressions {
                   SqlCharStringLiteral spelling = call.operand(1);
                   return SqlLiteral.createUnknown(
                       "DECIMAL", spelling.getValueAs(String.class), call.getParserPosition());
+                }
+                if (dateDiffMarker.equalsIgnoreCase(call.getOperator().getName())) {
+                  SqlNode[] operands =
+                      call.getOperandList().stream()
+                          .map(operand -> operand.accept(this))
+                          .toArray(SqlNode[]::new);
+                  return SqlLibraryOperators.DATE_DIFF.createCall(
+                      call.getParserPosition(), operands);
                 }
                 if (call instanceof SqlLambda) {
                   SqlLambda lambda = (SqlLambda) call;

@@ -69,6 +69,113 @@ class TestTrinoDialect {
   }
 
   @Test
+  void rendersBetweenWithoutACalciteOnlyKeyword() {
+    for (String text :
+        List.of(
+            "a BETWEEN 1 AND 2",
+            "a NOT BETWEEN 1 AND 2",
+            "a BETWEEN 1 AND 2 AND b > 0 OR NOT c NOT BETWEEN 3 AND 4",
+            "NOT (a BETWEEN 1 AND 2)",
+            "a + 1 BETWEEN b * 2 AND c - 1",
+            "(a = b) BETWEEN (c IS NULL) AND (d OR e)",
+            "a BETWEEN (b BETWEEN 1 AND 2) AND (c AND d)",
+            "(a BETWEEN 1 AND 2) = (b BETWEEN 3 AND 4)",
+            "(a BETWEEN 1 AND 2) IS NULL",
+            "a IN (1, 2) AND (b BETWEEN 1 AND 2) IN (true)")) {
+      assertTrinoRoundTrip(text);
+    }
+    String query = "SELECT a BETWEEN 1 AND 2 FROM t WHERE b NOT BETWEEN 3 AND 4";
+    String sql = TrinoDialect.INSTANCE.renderQuery(TrinoDialect.INSTANCE.parseSource(query));
+    assertEquals(
+        reference.createStatement(query),
+        reference.createStatement(sql.substring(0, sql.length() - 1)),
+        sql);
+    DialectException error =
+        assertThrows(
+            DialectException.class,
+            () ->
+                TrinoDialect.INSTANCE.render(
+                    TrinoDialect.INSTANCE.parseExpression("a BETWEEN SYMMETRIC 2 AND 1", "test")));
+    assertEquals("E_SQL_GENERATION", error.getCode());
+  }
+
+  @Test
+  void leavesNiladicFunctionsUnboundButResolvesQuotedColumns() {
+    SqlNode expression =
+        TrinoDialect.INSTANCE.parseExpression(
+            "ROW(order_date >= current_date, CURRENT_TIMESTAMP, localtime, current_user,"
+                + " transform(xs, x -> x))",
+            "test");
+    SqlNode rewritten =
+        CalciteExpressions.mapIdentifiers(
+            expression, field -> CalciteSqlBuilder.identifier("orders", field.getSimple()));
+    assertEquals(
+        reference.createExpression(
+            "ROW(orders.order_date >= current_date, CURRENT_TIMESTAMP, localtime, current_user,"
+                + " transform(orders.xs, x -> x))"),
+        reference.createExpression(TrinoDialect.INSTANCE.render(rewritten)));
+    assertEquals(
+        Set.of(List.of("orders", "order_date"), List.of("orders", "xs")),
+        BoundExpression.columns(rewritten));
+    // A quoted name is a column.
+    assertEquals(
+        Set.of(List.of("orders", "current_date")),
+        BoundExpression.columns(
+            CalciteExpressions.mapIdentifiers(
+                TrinoDialect.INSTANCE.parseExpression("\"current_date\"", "test"),
+                field -> CalciteSqlBuilder.identifier("orders", field.getSimple()))));
+  }
+
+  @Test
+  void keepsAllThreeDateDiffArguments() {
+    for (String text :
+        List.of(
+            "date_diff('day', orders.a, orders.b)",
+            "DATE_DIFF('day', order_date, ship_date)",
+            "date_diff /* gap */ ('hour', date_diff('day', a, b), c)",
+            "transform(xs, x -> date_diff('day', x, d))",
+            "date_diff('second', a AT TIME ZONE 'UTC', b AT TIME ZONE 'Asia/Tokyo')",
+            "ROW('date_diff(''day'', a, b)', \"date_diff\", -- date_diff(x)\n date_diff('day', a, b))")) {
+      assertTrinoRoundTrip(text);
+    }
+    String source = "SELECT date_diff('day', a, b) AS n FROM t";
+    String sql = TrinoDialect.INSTANCE.renderQuery(TrinoDialect.INSTANCE.parseSource(source));
+    assertEquals(
+        reference.createStatement(source),
+        reference.createStatement(sql.substring(0, sql.length() - 1)),
+        sql);
+    SqlNode rewritten =
+        CalciteExpressions.mapIdentifiers(
+            TrinoDialect.INSTANCE.parseExpression("date_diff('day', order_date, ship_date)", "t"),
+            field -> CalciteSqlBuilder.identifier("orders", field.getSimple()));
+    assertEquals(
+        Set.of(List.of("orders", "order_date"), List.of("orders", "ship_date")),
+        BoundExpression.columns(rewritten));
+    assertEquals(
+        "DATE_DIFF('day', orders.order_date, orders.ship_date)",
+        TrinoDialect.INSTANCE.render(rewritten).replace("\"", ""));
+  }
+
+  @Test
+  void rewritesVeryLongLiteralsWithoutOverflowingTheStack() {
+    for (String body : List.of("a".repeat(100_000), "''".repeat(50_000), " ".repeat(100_000))) {
+      String literal = "'" + body + "'";
+      String text = "ROW(" + literal + ", t AT TIME ZONE 'UTC', date_diff('day', a, b))";
+      assertTrinoRoundTrip(text);
+    }
+    // Calcite limits an identifier's length, but the rewrite must still scan one safely.
+    DialectException error =
+        assertThrows(
+            DialectException.class,
+            () ->
+                TrinoDialect.INSTANCE.parseExpression(
+                    "ROW(\"" + "a".repeat(100_000) + "\", DECIMAL '1')", "test"));
+    assertTrue(error.getMessage().contains("Length of identifier"), error.getMessage());
+    String comments = " /* c */".repeat(20_000);
+    assertTrinoRoundTrip("t AT" + comments + " TIME ZONE 'UTC'");
+  }
+
+  @Test
   void decodesAndQuotesTrinoUnicodeLiterals() {
     assertTrinoRoundTrip("U&'\\534E\\4E1C'");
     assertTrinoRoundTrip("U&'O!0027Brien' UESCAPE '!'");

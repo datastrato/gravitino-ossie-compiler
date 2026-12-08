@@ -4,7 +4,9 @@
 package com.datastrato.gravitino.semantic.compiler.internal.sql.calcite;
 
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
+import com.google.common.collect.ImmutableSet;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
@@ -112,6 +114,26 @@ public final class CalciteExpressions {
     return new DialectException("E_INVALID_QUERY", message, location, null);
   }
 
+  // Calcite parses these parenthesis-free functions as plain identifiers.
+  private static final Set<String> NILADIC_FUNCTIONS =
+      ImmutableSet.of(
+          "CURRENT_CATALOG",
+          "CURRENT_DATE",
+          "CURRENT_PATH",
+          "CURRENT_SCHEMA",
+          "CURRENT_TIME",
+          "CURRENT_TIMESTAMP",
+          "CURRENT_USER",
+          "LOCALTIME",
+          "LOCALTIMESTAMP");
+
+  private static boolean isNiladicFunction(SqlIdentifier identifier) {
+    // A quoted name is a real column.
+    return identifier.isSimple()
+        && !identifier.isComponentQuoted(0)
+        && NILADIC_FUNCTIONS.contains(identifier.getSimple().toUpperCase(Locale.ROOT));
+  }
+
   /**
    * Rewrites free identifiers without capturing lambda parameters.
    * @param node expression tree
@@ -125,7 +147,9 @@ public final class CalciteExpressions {
 
           @Override
           public SqlNode visit(SqlIdentifier identifier) {
-            if (identifier.isStar() || locals.contains(identifier.names.get(0))) {
+            if (identifier.isStar()
+                || locals.contains(identifier.names.get(0))
+                || isNiladicFunction(identifier)) {
               return identifier;
             }
             return resolve.apply(identifier);

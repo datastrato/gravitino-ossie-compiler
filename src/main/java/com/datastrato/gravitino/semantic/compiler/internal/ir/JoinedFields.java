@@ -43,7 +43,8 @@ public final class JoinedFields {
    * @return its value on a matched row, or NULL on the padded side of a LEFT JOIN
    */
   public SqlNode value(SqlNode expression) {
-    if (expression instanceof SqlIdentifier) {
+    // A bare name such as CURRENT_DATE is a function, not a column of this occurrence.
+    if (expression instanceof SqlIdentifier && ((SqlIdentifier) expression).names.size() > 1) {
       return expression;
     }
     markerUsed = true;

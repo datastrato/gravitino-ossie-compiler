@@ -6,6 +6,7 @@ package com.datastrato.gravitino.semantic.compiler.internal.sql.trino;
 import static com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder.POS;
 
 import com.datastrato.gravitino.semantic.compiler.internal.sql.Dialect;
+import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteExpressions;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder;
 import com.google.common.collect.ImmutableSet;
@@ -22,6 +23,7 @@ import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlWriter;
 import org.apache.calcite.sql.dialect.AnsiSqlDialect;
 import org.apache.calcite.sql.dialect.TrinoSqlDialect;
+import org.apache.calcite.sql.fun.SqlBetweenOperator;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParser;
 import org.apache.calcite.sql.parser.impl.SqlParserImpl;
@@ -102,7 +104,29 @@ public final class TrinoDialect implements Dialect {
               return;
             }
           }
-          if (call.getKind() == SqlKind.TRIM
+          if (call.getKind() == SqlKind.BETWEEN) {
+            SqlBetweenOperator between = (SqlBetweenOperator) call.getOperator();
+            if (between.flag == SqlBetweenOperator.Flag.SYMMETRIC) {
+              // Trino has no BETWEEN SYMMETRIC, and swapping the bounds would change the query.
+              throw new DialectException(
+                  "E_SQL_GENERATION", "trino does not support BETWEEN SYMMETRIC", "sql", null);
+            }
+            // Calcite writes ASYMMETRIC, which Trino cannot parse.
+            // Trino allows one predicate per operand, so a BETWEEN under IS or a comparison needs
+            // parentheses even though Calcite ranks it higher.
+            int isPrec = SqlStdOperatorTable.IS_NULL.getLeftPrec();
+            boolean nested = leftPrec >= isPrec || rightPrec >= isPrec;
+            SqlWriter.Frame frame =
+                nested
+                    ? writer.startList("(", ")")
+                    : writer.startList(SqlWriter.FrameTypeEnum.SIMPLE, "", "");
+            call.operand(0).unparse(writer, between.getLeftPrec(), 0);
+            writer.sep(between.isNegated() ? "NOT BETWEEN" : "BETWEEN");
+            call.operand(1).unparse(writer, 0, between.getRightPrec());
+            writer.sep("AND");
+            call.operand(2).unparse(writer, 0, between.getRightPrec());
+            writer.endList(frame);
+          } else if (call.getKind() == SqlKind.TRIM
               && !call.getParserPosition().equals(call.operand(1).getParserPosition())) {
             // Calcite assigns the call position to its implicit space. A supplied trim
             // character, even a single space, has different semantics from default whitespace.

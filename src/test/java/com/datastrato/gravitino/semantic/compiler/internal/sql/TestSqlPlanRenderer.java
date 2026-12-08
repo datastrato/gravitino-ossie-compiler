@@ -442,6 +442,24 @@ class TestSqlPlanRenderer {
   void preservesNullForNamedFieldsOfAMissingRow() throws SQLException {
     JoinedFields fields = new JoinedFields("customers", List.of("id", "_MATCHED"));
     SqlNode value = fields.value(bound("COALESCE(customers._MATCHED, 'Unknown')").getPhysical());
+    List<String> labels = labelsOfLeftJoin(fields, value);
+    assertEquals(2, labels.size());
+    assertTrue(labels.contains(null));
+    assertTrue(labels.contains("Unknown"));
+  }
+
+  @Test
+  void preservesNullForANiladicFunctionFieldOfAMissingRow() throws SQLException {
+    JoinedFields fields = new JoinedFields("customers", List.of("id", "_MATCHED"));
+    SqlNode value = fields.value(bound("current_date").getPhysical());
+    List<String> labels = labelsOfLeftJoin(fields, value);
+    assertEquals(2, labels.size());
+    assertTrue(labels.contains(null), labels.toString());
+    assertTrue(labels.stream().anyMatch(label -> label != null), labels.toString());
+  }
+
+  private static List<String> labelsOfLeftJoin(JoinedFields fields, SqlNode value)
+      throws SQLException {
     SemanticPlan.JoinStep step =
         new SemanticPlan.JoinStep(
             List.of("oc"),
@@ -486,9 +504,7 @@ class TestSqlPlanRenderer {
         labels.add(rows.getString("label"));
       }
     }
-    assertEquals(2, labels.size());
-    assertTrue(labels.contains(null));
-    assertTrue(labels.contains("Unknown"));
+    return labels;
   }
 
   @Test
