@@ -477,6 +477,17 @@ class TestTrinoDialect {
   }
 
   @Test
+  void callsTimeFunctionsWhoseNamesAreReservedInCalcite() {
+    for (String function : List.of("day", "timezone_hour", "timezone_minute")) {
+      assertTrinoRoundTrip(function + "(event_time)");
+      assertQueryRoundTrip("SELECT " + function + "(event_time) AS " + function + " FROM t");
+    }
+    assertQueryRoundTrip(
+        "SELECT count(*), sum(DISTINCT day(ts)), EXTRACT(TIMEZONE_HOUR FROM ts) FROM t GROUP BY"
+            + " ts");
+  }
+
+  @Test
   void parsesNativeStringFunctionsAndEngineDefinedTypeLiterals() {
     for (String expression :
         List.of(

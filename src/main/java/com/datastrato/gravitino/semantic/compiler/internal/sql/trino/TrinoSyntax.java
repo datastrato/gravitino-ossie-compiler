@@ -166,7 +166,8 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
   @Override
   public Void visitUnquotedIdentifier(SqlBaseParser.UnquotedIdentifierContext ctx) {
     String identifier = ctx.getText();
-    if (!keywords.isReservedWord(identifier.toUpperCase(Locale.ROOT))
+    String keyword = identifier.toUpperCase(Locale.ROOT);
+    if (!keywords.isReservedWord(keyword)
         || ctx.getParent() instanceof SqlBaseParser.ExtractContext) {
       return null;
     }
@@ -174,9 +175,10 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
       SqlBaseParser.QualifiedNameContext name =
           (SqlBaseParser.QualifiedNameContext) ctx.getParent();
       if (name.getParent() instanceof SqlBaseParser.FunctionCallContext
-          && name.stop == ctx.stop
-          && !"FILTER".equalsIgnoreCase(identifier)) {
-        // Keep the Calcite operator for calls such as COUNT(*) and SUM(DISTINCT v).
+          && name.start == name.stop
+          && keywords.isReservedFunctionName(keyword)) {
+        // COUNT(*) and SUM(DISTINCT v) need their Calcite operators. Other reserved
+        // words, such as DAY and FILTER, are ordinary function names in this position.
         return null;
       }
     }
