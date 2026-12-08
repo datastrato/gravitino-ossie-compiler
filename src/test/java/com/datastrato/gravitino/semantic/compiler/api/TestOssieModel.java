@@ -10,10 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.datastrato.gravitino.semantic.compiler.internal.binding.ModelIndex;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -22,6 +24,27 @@ class TestOssieModel {
       "version: future\nname: sales\ndatasets:\n  - name: orders\n"
           + "    source: SELECT * FROM sales.mart.orders\n"
           + "    metrics: [{name: total, expression: {sql: 'SUM(amount)'}}]\n";
+
+  private static final String MODEL_WITH_CASE_VARIANTS =
+      """
+      version: 0.3.0.dev0
+      name: sales
+      datasets:
+        - name: orders
+          source: sales.orders
+          primary_key: [id]
+          fields: [{name: id, expression: {sql: id}}]
+        - name: ORDERS
+          source: sales.orders
+          primary_key: [id]
+          fields: [{name: id, expression: {sql: id}}]
+      relationships:
+        - {name: parent, from: orders, to: ORDERS, from_columns: [id], to_columns: [id]}
+        - {name: PARENT, from: ORDERS, to: orders, from_columns: [id], to_columns: [id]}
+      metrics:
+        - {name: total, expression: {sql: COUNT(orders.id)}}
+        - {name: TOTAL, expression: {sql: COUNT(ORDERS.id)}}
+      """;
 
   @Test
   void vendorFormsProduceTheSameBindingWithoutDependingOnGravitino() {
@@ -102,6 +125,57 @@ class TestOssieModel {
           OssieModel.parse(input.replace(list, list.replaceAll("(?i)id", "missing")));
       assertEquals("E_INVALID_MODEL", invalid.getDiagnostics().get(0).getCode());
       assertEquals("orders.missing", invalid.getDiagnostics().get(0).getMember());
+    }
+  }
+
+  @Test
+  void relationshipEndpointsMustMatchDeclaredDatasetSpelling() {
+    String input =
+        MODEL
+            + "    fields: [{name: id, expression: {sql: id}}]\n"
+            + "relationships: [{name: parent, from: orders, to: orders,"
+            + " from_columns: [id], to_columns: [id]}]\n";
+    Result<OssieModel> exact = OssieModel.parse(input);
+    assertTrue(exact.isSuccess(), exact.getDiagnostics().toString());
+
+    for (String endpoint : List.of("from", "to")) {
+      String mismatch = input.replace(endpoint + ": orders", endpoint + ": ORDERS");
+      Result<OssieModel> result = OssieModel.parse(mismatch);
+      assertFalse(result.isSuccess(), endpoint);
+      Diagnostic error = result.getDiagnostics().get(0);
+      assertEquals("E_INVALID_MODEL", error.getCode());
+      assertEquals("$.relationships[0]." + endpoint, error.getLocation());
+      assertEquals("ORDERS", error.getMember());
+    }
+  }
+
+  @Test
+  void indexesCaseDistinctDatasetRelationshipAndModelMetricNames() {
+    Result<OssieModel> result = OssieModel.parse(MODEL_WITH_CASE_VARIANTS);
+    assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+    ModelIndex index = result.getValue().index();
+    assertEquals(List.of("orders", "ORDERS"), index.datasetNames());
+    assertEquals("ORDERS", index.relationship("parent").to());
+    assertEquals("orders", index.relationship("PARENT").to());
+    assertEquals(
+        List.of("parent"),
+        index.outgoing("orders").stream().map(OssieModel.Relationship::name).toList());
+    assertEquals(
+        List.of("PARENT"),
+        index.outgoing("ORDERS").stream().map(OssieModel.Relationship::name).toList());
+    assertEquals("total", index.metric("total").name());
+    assertEquals("TOTAL", index.metric("TOTAL").name());
+  }
+
+  @Test
+  void rejectsExactDuplicateDatasetRelationshipAndModelMetricNames() {
+    for (String name : List.of("orders", "parent", "total")) {
+      String duplicate = MODEL_WITH_CASE_VARIANTS.replace(name.toUpperCase(Locale.ROOT), name);
+      Result<OssieModel> result = OssieModel.parse(duplicate);
+      assertFalse(result.isSuccess(), name);
+      Diagnostic error = result.getDiagnostics().get(0);
+      assertEquals("E_INVALID_MODEL", error.getCode());
+      assertEquals(name, error.getMember());
     }
   }
 
