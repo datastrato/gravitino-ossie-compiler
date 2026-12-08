@@ -31,6 +31,7 @@ dependencies {
   implementation(libs.guava)
 
   testImplementation(libs.junit.jupiter.api)
+  testImplementation(libs.trino.parser)
   testRuntimeOnly(libs.junit.jupiter.engine)
 }
 
