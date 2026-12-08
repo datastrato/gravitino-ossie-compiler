@@ -250,7 +250,7 @@ class TestSqlPlanRenderer {
             "regions", "SELECT CAST(NULL AS INTEGER) AS id, 'Unassigned' AS label");
     SqlPlanRenderer renderer = new SqlPlanRenderer(TrinoDialect.INSTANCE, sources);
     String sql = TrinoDialect.INSTANCE.renderQuery(renderer.render(plan));
-    try (Connection connection = DriverManager.getConnection("jdbc:calcite:");
+    try (Connection connection = DriverManager.getConnection("jdbc:calcite:caseSensitive=false");
         Statement statement = connection.createStatement();
         ResultSet rows = statement.executeQuery(sql.substring(0, sql.length() - 1))) {
       assertTrue(rows.next());
@@ -360,7 +360,7 @@ class TestSqlPlanRenderer {
     String sql =
         TrinoDialect.INSTANCE.renderQuery(
             new SqlPlanRenderer(TrinoDialect.INSTANCE, sources).render(plan));
-    try (Connection connection = DriverManager.getConnection("jdbc:calcite:");
+    try (Connection connection = DriverManager.getConnection("jdbc:calcite:caseSensitive=false");
         Statement statement = connection.createStatement();
         ResultSet rows = statement.executeQuery(sql.substring(0, sql.length() - 1))) {
       assertTrue(rows.next());
@@ -429,7 +429,7 @@ class TestSqlPlanRenderer {
             new SqlPlanRenderer(TrinoDialect.INSTANCE, sources).render(plan));
     assertTrue(sql.contains("raw_orders"), sql);
     assertEquals(sql.indexOf("raw_orders"), sql.lastIndexOf("raw_orders"), sql);
-    try (Connection connection = DriverManager.getConnection("jdbc:calcite:");
+    try (Connection connection = DriverManager.getConnection("jdbc:calcite:caseSensitive=false");
         Statement statement = connection.createStatement();
         ResultSet rows = statement.executeQuery(sql.substring(0, sql.length() - 1))) {
       assertTrue(rows.next());
@@ -572,7 +572,7 @@ class TestSqlPlanRenderer {
             new SqlPlanRenderer(TrinoDialect.INSTANCE, sources).render(plan));
     assertTrue(sql.contains("_matched_"), sql);
     List<String> labels = new ArrayList<>();
-    try (Connection connection = DriverManager.getConnection("jdbc:calcite:");
+    try (Connection connection = DriverManager.getConnection("jdbc:calcite:caseSensitive=false");
         Statement statement = connection.createStatement();
         ResultSet rows = statement.executeQuery(sql.substring(0, sql.length() - 1))) {
       while (rows.next()) {
@@ -737,7 +737,7 @@ class TestSqlPlanRenderer {
         TrinoDialect.INSTANCE.renderQuery(
             new SqlPlanRenderer(TrinoDialect.INSTANCE, sources).render(plan));
     Map<String, List<Integer>> counts = new HashMap<>();
-    try (Connection connection = DriverManager.getConnection("jdbc:calcite:");
+    try (Connection connection = DriverManager.getConnection("jdbc:calcite:caseSensitive=false");
         Statement statement = connection.createStatement();
         ResultSet rows = statement.executeQuery(sql.substring(0, sql.length() - 1))) {
       while (rows.next()) {
@@ -749,8 +749,7 @@ class TestSqlPlanRenderer {
       }
     }
     assertEquals(
-        Map.of("EAST", List.of(2, 200), "WEST", List.of(2, 200), "NONE", List.of(1, 40)),
-        counts);
+        Map.of("EAST", List.of(2, 200), "WEST", List.of(2, 200), "NONE", List.of(1, 40)), counts);
   }
 
   @Test

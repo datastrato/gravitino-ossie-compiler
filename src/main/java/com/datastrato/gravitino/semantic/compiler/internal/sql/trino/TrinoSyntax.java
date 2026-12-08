@@ -9,6 +9,7 @@ import com.datastrato.gravitino.semantic.compiler.internal.sql.trino.grammar.Sql
 import com.datastrato.gravitino.semantic.compiler.internal.sql.trino.grammar.SqlBaseParser;
 import com.google.common.collect.ImmutableSet;
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -19,8 +20,10 @@ import javax.annotation.Nullable;
 import org.antlr.v4.runtime.BailErrorStrategy;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.TokenStreamRewriter;
+import org.antlr.v4.runtime.misc.Interval;
 import org.antlr.v4.runtime.misc.ParseCancellationException;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.apache.calcite.sql.SqlCall;
@@ -29,12 +32,9 @@ import org.apache.calcite.sql.SqlDataTypeSpec;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
-import org.apache.calcite.sql.SqlNodeList;
-import org.apache.calcite.sql.SqlOrderBy;
 import org.apache.calcite.sql.SqlSpecialOperator;
 import org.apache.calcite.sql.SqlUserDefinedTypeNameSpec;
 import org.apache.calcite.sql.SqlWriter;
-import org.apache.calcite.sql.fun.SqlInternalOperators;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.fun.SqlTrimFunction;
 import org.apache.calcite.sql.parser.SqlAbstractParserImpl;
@@ -43,11 +43,22 @@ import org.apache.calcite.sql.parser.SqlParserPos;
 
 /** Adapts Trino 478 syntax that Calcite rejects or interprets differently. */
 final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
-  static final SqlSpecialOperator WITH_TIES = new SqlSpecialOperator("WITH TIES", SqlKind.OTHER);
-
-  private enum Grouping {
-    AUTO
-  }
+  // Fixed grammar fragments alternate with value expressions. Binding can rewrite every
+  // column in the latter without treating a JSON path variable or a type as a column.
+  private static final SqlSpecialOperator JSON_CALL =
+      new SqlSpecialOperator("SQL/JSON", SqlKind.OTHER_FUNCTION, 100) {
+        @Override
+        public void unparse(SqlWriter writer, SqlCall call, int leftPrec, int rightPrec) {
+          for (int i = 0; i < call.operandCount(); i++) {
+            if (i % 2 == 0) {
+              SqlCharStringLiteral syntax = call.operand(i);
+              writer.literal(syntax.getValueAs(String.class));
+            } else {
+              call.operand(i).unparse(writer, 0, 0);
+            }
+          }
+        }
+      };
 
   // Keep Calcite's existing validation for the standard literal forms we already support.
   private static final Set<String> STANDARD_LITERALS =
@@ -115,19 +126,21 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
     return new BigInteger(value.substring(2), radix).toString();
   }
 
-  /** Only adapt syntax that the native grammar recognizes. */
-  @Nullable
-  static TrinoSyntax adapt(String sql, String prefix, String errorCode, String location) {
-    CommonTokenStream tokens = new CommonTokenStream(new SqlBaseLexer(CharStreams.fromString(sql)));
+  static SqlBaseParser parser(CommonTokenStream tokens) {
     SqlBaseParser parser = new SqlBaseParser(tokens);
     parser.removeErrorListeners();
     parser.setErrorHandler(new BailErrorStrategy());
+    return parser;
+  }
+
+  /** Only adapt an expression that the native grammar recognizes. */
+  @Nullable
+  static TrinoSyntax adapt(String sql, String prefix, String errorCode, String location) {
+    CommonTokenStream tokens = new CommonTokenStream(new SqlBaseLexer(CharStreams.fromString(sql)));
+    SqlBaseParser parser = parser(tokens);
     ParseTree tree;
     try {
-      tree =
-          "E_INVALID_MODEL".equals(errorCode)
-              ? parser.singleStatement()
-              : parser.standaloneExpression();
+      tree = parser.standaloneExpression();
     } catch (ParseCancellationException e) {
       return null;
     }
@@ -141,26 +154,63 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
   }
 
   @Override
+  public Void visitJsonValue(SqlBaseParser.JsonValueContext ctx) {
+    return jsonCall(ctx);
+  }
+
+  @Override
+  public Void visitJsonQuery(SqlBaseParser.JsonQueryContext ctx) {
+    return jsonCall(ctx);
+  }
+
+  @Override
+  public Void visitJsonExists(SqlBaseParser.JsonExistsContext ctx) {
+    return jsonCall(ctx);
+  }
+
+  @Override
+  public Void visitJsonArray(SqlBaseParser.JsonArrayContext ctx) {
+    return jsonCall(ctx);
+  }
+
+  @Override
+  public Void visitJsonObject(SqlBaseParser.JsonObjectContext ctx) {
+    return jsonCall(ctx);
+  }
+
+  private Void jsonCall(ParserRuleContext ctx) {
+    List<SqlBaseParser.ExpressionContext> args = new ArrayList<>();
+    new SqlBaseBaseVisitor<Void>() {
+      @Override
+      public Void visitExpression(SqlBaseParser.ExpressionContext arg) {
+        args.add(arg);
+        return null;
+      }
+    }.visitChildren(ctx);
+    int start = ctx.start.getTokenIndex();
+    String separator = prefix + "json_call(";
+    for (SqlBaseParser.ExpressionContext arg : args) {
+      int end = arg.start.getTokenIndex() - 1;
+      edits.replace(start, end, separator + quotedFragment(start, end) + ", ");
+      visit(arg);
+      start = arg.stop.getTokenIndex() + 1;
+      separator = ", ";
+    }
+    int end = ctx.stop.getTokenIndex();
+    edits.replace(start, end, separator + quotedFragment(start, end) + ")");
+    return null;
+  }
+
+  private String quotedFragment(int start, int end) {
+    return "'" + tokens.getText(Interval.of(start, end)).replace("'", "''") + "'";
+  }
+
+  @Override
   public Void visitArrayConstructor(SqlBaseParser.ArrayConstructorContext ctx) {
     if (ctx.ARRAY() == null) {
       edits.insertBefore(ctx.start, "ARRAY");
     }
     return super.visitArrayConstructor(ctx);
-  }
-
-  @Override
-  public Void visitAuto(SqlBaseParser.AutoContext ctx) {
-    edits.replace(ctx.start, prefix + "auto()");
-    return null;
-  }
-
-  @Override
-  public Void visitSingleGroupingSet(SqlBaseParser.SingleGroupingSetContext ctx) {
-    if (ctx.groupingSet().expression().size() > 1) {
-      // GROUP BY (a, b) groups by two expressions. GROUP BY ROW(a, b) groups by one.
-      edits.replace(ctx.start, prefix + "group_keys(");
-    }
-    return super.visitSingleGroupingSet(ctx);
   }
 
   @Override
@@ -229,7 +279,7 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
         || "ARRAY".equalsIgnoreCase(name)
         || "MAP".equalsIgnoreCase(name)
         || type instanceof SqlBaseParser.ArrayTypeContext) {
-      validateCollections(type);
+      validateCollections(type, errorCode, location);
       String marker = prefix + "type" + castTypes.size();
       StringBuilder spelling = new StringBuilder();
       for (int i = type.start.getTokenIndex(); i <= type.stop.getTokenIndex(); i++) {
@@ -247,7 +297,7 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
     return null;
   }
 
-  private void validateCollections(ParseTree node) {
+  static void validateCollections(ParseTree node, String errorCode, String location) {
     if (node instanceof SqlBaseParser.GenericTypeContext) {
       SqlBaseParser.GenericTypeContext type = (SqlBaseParser.GenericTypeContext) node;
       String name = type.identifier().getText();
@@ -259,23 +309,8 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
       }
     }
     for (int i = 0; i < node.getChildCount(); i++) {
-      validateCollections(node.getChild(i));
+      validateCollections(node.getChild(i), errorCode, location);
     }
-  }
-
-  @Override
-  public Void visitQueryNoWith(SqlBaseParser.QueryNoWithContext ctx) {
-    if (ctx.FETCH() != null && ctx.fetchFirst == null) {
-      edits.insertAfter((ctx.FIRST() == null ? ctx.NEXT() : ctx.FIRST()).getSymbol(), " 1");
-    }
-    if (ctx.TIES() != null) {
-      // Attach the flag to this query's ORDER BY, so nested FETCH clauses stay independent.
-      String marker = prefix + (ctx.fetchFirst == null ? "ties_default" : "ties");
-      Token clause = (ctx.OFFSET() == null ? ctx.FETCH() : ctx.OFFSET()).getSymbol();
-      edits.insertBefore(clause, (ctx.orderBy() == null ? " ORDER BY " : ", ") + marker + "() ");
-      edits.replace(ctx.WITH().getSymbol(), ctx.TIES().getSymbol(), "ONLY");
-    }
-    return super.visitQueryNoWith(ctx);
   }
 
   SqlDataTypeSpec restoreType(SqlDataTypeSpec dataType) {
@@ -300,11 +335,8 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
   SqlNode restoreCall(SqlCall call) {
     String name = call.getOperator().getName();
     SqlParserPos pos = call.getParserPosition();
-    if ((prefix + "auto").equals(name)) {
-      return SqlLiteral.createSymbol(Grouping.AUTO, pos);
-    }
-    if ((prefix + "group_keys").equals(name)) {
-      return SqlInternalOperators.ANONYMOUS_ROW.createCall(pos, call.getOperandList());
+    if ((prefix + "json_call").equals(name)) {
+      return JSON_CALL.createCall(pos, call.getOperandList());
     }
     if ((prefix + "trim").equals(name)) {
       return SqlStdOperatorTable.TRIM.createCall(
@@ -318,26 +350,6 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
       SqlCharStringLiteral literal = call.operand(0);
       return SqlLiteral.createUnknown(
           type, literal.getValueAs(String.class), call.getParserPosition());
-    }
-    if (call instanceof SqlOrderBy) {
-      SqlOrderBy order = (SqlOrderBy) call;
-      List<SqlNode> keys = order.orderList.getList();
-      if (!keys.isEmpty()) {
-        SqlNode last = keys.get(keys.size() - 1);
-        if (last instanceof SqlCall) {
-          String marker = ((SqlCall) last).getOperator().getName();
-          boolean implicitCount = (prefix + "ties_default").equals(marker);
-          if (implicitCount || (prefix + "ties").equals(marker)) {
-            SqlCall fetch =
-                implicitCount ? WITH_TIES.createCall(pos) : WITH_TIES.createCall(pos, order.fetch);
-            SqlNodeList orderList =
-                keys.size() == 1
-                    ? SqlNodeList.EMPTY
-                    : new SqlNodeList(keys.subList(0, keys.size() - 1), pos);
-            return new SqlOrderBy(pos, order.query, orderList, order.offset, fetch);
-          }
-        }
-      }
     }
     return call;
   }

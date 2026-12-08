@@ -84,18 +84,8 @@ public final class TrinoDialect implements Dialect {
           }
           if (fetch != null) {
             writer.newlineAndIndent();
-            if (fetch instanceof SqlCall
-                && ((SqlCall) fetch).getOperator() == TrinoSyntax.WITH_TIES) {
-              writer.keyword("FETCH FIRST");
-              SqlCall tied = (SqlCall) fetch;
-              if (tied.operandCount() != 0) {
-                tied.operand(0).unparse(writer, 0, 0);
-              }
-              writer.keyword("ROWS WITH TIES");
-            } else {
-              writer.keyword("LIMIT");
-              fetch.unparse(writer, 0, 0);
-            }
+            writer.keyword("LIMIT");
+            fetch.unparse(writer, 0, 0);
           }
         }
 
@@ -182,8 +172,7 @@ public final class TrinoDialect implements Dialect {
 
   @Override
   public SqlNode parseInlineQuery(String source) {
-    return TrinoExpressions.parse(
-        source, sql -> Dialect.parseReadOnlyQuery(sql, CONFIG), "E_INVALID_MODEL", "source");
+    return TrinoInlineQuery.parse(source);
   }
 
   @Override

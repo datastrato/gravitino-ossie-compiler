@@ -360,6 +360,19 @@ class TestTrinoDialect {
   }
 
   @Test
+  void preservesNativeInlineSourceClausesAndTableFunctionArguments() {
+    for (String source :
+        List.of(
+            "SELECT 1 AS x WHERE FALSE",
+            "SELECT sequential_number FROM TABLE(sequence(start => 1, stop => 2))",
+            "SELECT LISTAGG(x, ',' ON OVERFLOW TRUNCATE WITHOUT COUNT) WITHIN GROUP (ORDER BY x) "
+                + "FROM (VALUES 'a', 'b') t(x)")) {
+      String sql = TrinoDialect.INSTANCE.renderQuery(TrinoDialect.INSTANCE.parseSource(source));
+      assertEquals(source + ";", sql);
+    }
+  }
+
+  @Test
   void evaluatesTheSimpleCaseOperandOnce() {
     String switched =
         "CASE CAST(floor(rand() * 2) AS INTEGER) " + "WHEN 0 THEN 11 WHEN 1 THEN 22 ELSE 99 END";
@@ -397,12 +410,14 @@ class TestTrinoDialect {
   @Test
   void supportsTrino478ArrayConstructorsAndColumnNames() {
     String input = "SELECT [[1, 2], [3, 4]][2][1], cardinality([]), execute FROM t";
-    String canonical =
-        "SELECT ARRAY[ARRAY[1, 2], ARRAY[3, 4]][2][1], cardinality(ARRAY[]), \"execute\" FROM t";
-    String sql = TrinoDialect.INSTANCE.renderQuery(TrinoDialect.INSTANCE.parseSource(input));
     assertEquals(
-        reference.createStatement(canonical),
-        reference.createStatement(sql.substring(0, sql.length() - 1)));
+        input + ";", TrinoDialect.INSTANCE.renderQuery(TrinoDialect.INSTANCE.parseSource(input)));
+    // The test parser predates the shorthand. The packaged conformance test also runs on 478.
+    assertEquals(
+        reference.createExpression("ARRAY[1, 2][2]"),
+        reference.createExpression(
+            TrinoDialect.INSTANCE.render(
+                TrinoDialect.INSTANCE.parseExpression("[1, 2][2]", "test"))));
   }
 
   @Test
@@ -453,13 +468,7 @@ class TestTrinoDialect {
         "SELECT x FROM (SELECT x FROM t ORDER BY x "
             + "OFFSET 1 ROW FETCH NEXT ROW WITH TIES) s "
             + "ORDER BY x DESC FETCH FIRST 2 ROWS WITH TIES");
-    String only =
-        TrinoDialect.INSTANCE.renderQuery(
-            TrinoDialect.INSTANCE.parseSource(
-                "SELECT x FROM t ORDER BY x OFFSET 1 ROW FETCH FIRST ROW ONLY"));
-    assertEquals(
-        reference.createStatement("SELECT x FROM t ORDER BY x OFFSET 1 ROW LIMIT 1"),
-        reference.createStatement(only.substring(0, only.length() - 1)));
+    assertQueryRoundTrip("SELECT x FROM t ORDER BY x OFFSET 1 ROW FETCH FIRST ROW ONLY");
   }
 
   @Test
@@ -499,6 +508,75 @@ class TestTrinoDialect {
             "IPADDRESS '192.0.2.1'")) {
       assertTrinoRoundTrip(expression);
     }
+  }
+
+  @Test
+  void preservesSqlJsonOptionsAndBindsOnlyValueOperands() {
+    for (String expression :
+        List.of(
+            "JSON_OBJECT()",
+            "JSON_ARRAY()",
+            "JSON_VALUE(s, 'lax $A' PASSING v AS a RETURNING INTEGER DEFAULT d ON EMPTY)",
+            "JSON_QUERY(s, 'lax $.k' OMIT QUOTES)",
+            "JSON_EXISTS(s, 'lax $V' PASSING v AS v FALSE ON ERROR)",
+            "JSON_ARRAY(JSON_OBJECT('k' : v ABSENT ON NULL) FORMAT JSON)")) {
+      assertTrinoRoundTrip(expression);
+    }
+    String exp = "JSON_VALUE(s, 'lax $A' PASSING v AS a RETURNING INTEGER DEFAULT d ON EMPTY)";
+    SqlNode bound =
+        CalciteExpressions.mapIdentifiers(
+            TrinoDialect.INSTANCE.parseExpression(exp, "test"),
+            id -> CalciteSqlBuilder.identifier("facts", id.getSimple()));
+    assertEquals(
+        Set.of(List.of("facts", "s"), List.of("facts", "v"), List.of("facts", "d")),
+        BoundExpression.columns(bound));
+    assertEquals(
+        reference.createExpression(
+            "JSON_VALUE(facts.s, 'lax $A' PASSING facts.v AS a RETURNING INTEGER DEFAULT facts.d ON"
+                + " EMPTY)"),
+        reference.createExpression(TrinoDialect.INSTANCE.render(bound)));
+  }
+
+  @Test
+  void embedsOneCompleteTrinoQuery() {
+    String source = "/* input */ SELECT '--;😀' AS x -- trailing comment";
+    assertEquals(
+        "SELECT '--;😀' AS x;",
+        TrinoDialect.INSTANCE.renderQuery(TrinoDialect.INSTANCE.parseSource(source)));
+    for (String invalid :
+        List.of(
+            "SELECT 1; SELECT 2",
+            "DELETE FROM t",
+            "SELECT x FROM",
+            "SELECT `x`",
+            "SELECT 1abc",
+            "SELECT \"\"",
+            "WITH SESSION task_concurrency = 2 SELECT 1")) {
+      DialectException error =
+          assertThrows(
+              DialectException.class, () -> TrinoDialect.INSTANCE.parseSource(invalid), invalid);
+      assertEquals("E_INVALID_MODEL", error.getCode());
+      assertEquals("source", error.getLocation());
+    }
+  }
+
+  @Test
+  void checksLiteralPayloadsAndCollectionArityInInlineSources() {
+    for (String invalid :
+        List.of(
+            "U&'\\+00D800'", "X'XY'", "DECIMAL 'abc'", "CAST(NULL AS ARRAY(INTEGER, INTEGER))")) {
+      DialectException error =
+          assertThrows(
+              DialectException.class,
+              () -> TrinoDialect.INSTANCE.parseSource("SELECT " + invalid),
+              invalid);
+      assertEquals("E_INVALID_MODEL", error.getCode());
+    }
+    assertQueryRoundTrip("SELECT DECIMAL '1_000' FROM t");
+    String number = "1e2147483648";
+    String sql =
+        TrinoDialect.INSTANCE.render(TrinoDialect.INSTANCE.parseExpression(number, "test"));
+    assertEquals("DOUBLE '" + number + "'", sql);
   }
 
   @Test

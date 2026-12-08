@@ -121,21 +121,8 @@ final class TrinoExpressions {
       prefix += "_";
     }
     text = TrinoSyntax.normalizeNumbers(text, prefix + "number");
-    if ("E_INVALID_MODEL".equals(errorCode)) {
-      // Recognize query clauses before Calcite can accept them with another meaning,
-      // such as GROUP BY AUTO interpreted as a reference to a column named "auto".
-      TrinoSyntax syntax = TrinoSyntax.adapt(text, prefix, errorCode, location);
-      return parseCalcite(syntax == null ? text : syntax.sql(), parser, prefix, syntax);
-    }
-    try {
-      return parseCalcite(text, parser, prefix, null);
-    } catch (DialectException failure) {
-      TrinoSyntax syntax = TrinoSyntax.adapt(text, prefix, errorCode, location);
-      if (syntax == null) {
-        throw failure;
-      }
-      return parseCalcite(syntax.sql(), parser, prefix, syntax);
-    }
+    TrinoSyntax syntax = TrinoSyntax.adapt(text, prefix, errorCode, location);
+    return parseCalcite(syntax == null ? text : syntax.sql(), parser, prefix, syntax);
   }
 
   private static SqlNode parseCalcite(
@@ -156,7 +143,9 @@ final class TrinoExpressions {
         replacement = "[" + zoneMarker + "(" + tokens.group("zone") + ")]";
       } else if (tokens.group("decimal") != null) {
         // Let Calcite validate the number, but keep the original spelling and explicit type.
-        replacement = decimalMarker + "(" + tokens.group() + ", " + tokens.group("decimal") + ")";
+        String decimal = tokens.group("decimal");
+        String normalized = decimal.replaceAll("(?<=[0-9])_(?=[0-9])", "");
+        replacement = decimalMarker + "(DECIMAL " + normalized + ", " + decimal + ")";
       } else if (tokens.group("point") != null) {
         replacement = numberMarker + "('" + tokens.group() + "')";
       } else if (tokens.group("json") != null) {
@@ -210,8 +199,14 @@ final class TrinoExpressions {
               // negative zero, and round a double from all of its significant digits.
               SqlCharStringLiteral text = call.operand(0);
               String spelling = text.getValueAs(String.class);
-              BigDecimal number = new BigDecimal(spelling.replace("_", ""));
               boolean exact = spelling.indexOf('e') < 0 && spelling.indexOf('E') < 0;
+              BigDecimal number;
+              try {
+                number = new BigDecimal(spelling.replace("_", ""));
+              } catch (NumberFormatException e) {
+                // Trino still accepts a DOUBLE whose exponent exceeds BigDecimal's scale range.
+                return SqlLiteral.createUnknown("DOUBLE", spelling, call.getParserPosition());
+              }
               return new SqlNumericLiteral(
                   number, number.precision(), number.scale(), exact, call.getParserPosition()) {
                 @Override
