@@ -6,6 +6,7 @@ package com.datastrato.gravitino.semantic.compiler.internal.sql.calcite;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlDialect;
@@ -120,12 +121,11 @@ public final class CalciteExpressions {
   public static SqlNode mapIdentifiers(SqlNode node, Function<SqlIdentifier, SqlNode> resolve) {
     return node.accept(
         new SqlShuttle() {
-          private final Set<String> locals = new LinkedHashSet<>();
+          private final Set<String> locals = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 
           @Override
           public SqlNode visit(SqlIdentifier identifier) {
-            if (identifier.isStar()
-                || (identifier.isSimple() && locals.contains(identifier.getSimple()))) {
+            if (identifier.isStar() || locals.contains(identifier.names.get(0))) {
               return identifier;
             }
             return resolve.apply(identifier);
@@ -142,7 +142,16 @@ public final class CalciteExpressions {
               SqlNode body = lambda.getExpression().accept(this);
               locals.clear();
               locals.addAll(saved);
-              return new SqlLambda(lambda.getParserPosition(), lambda.getParameters(), body);
+              return body == lambda.getExpression()
+                  ? lambda
+                  : new SqlLambda(lambda.getParserPosition(), lambda.getParameters(), body);
+            }
+            if (call.getKind() == SqlKind.DOT) {
+              // The right operand names a member of the row produced by the left operand.
+              SqlNode row = call.operand(0).accept(this);
+              return row == call.operand(0)
+                  ? call
+                  : call.getOperator().createCall(call.getParserPosition(), row, call.operand(1));
             }
             return super.visit(call);
           }

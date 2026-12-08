@@ -7,9 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.datastrato.gravitino.semantic.compiler.internal.binding.BoundExpression;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
+import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteExpressions;
+import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder;
 import io.trino.sql.parser.SqlParser;
 import java.util.List;
+import java.util.Set;
 import org.apache.calcite.sql.SqlNode;
 import org.junit.jupiter.api.Test;
 
@@ -48,6 +52,26 @@ class TestTrinoDialect {
     String rendered =
         TrinoDialect.INSTANCE.render(TrinoDialect.INSTANCE.parseExpression(text, "test"));
     assertEquals(reference.createExpression(text), reference.createExpression(rendered), rendered);
+  }
+
+  @Test
+  void bindsOnlyFreeColumnsInLambdasAndRowDereferences() {
+    String input = "transform(items, X -> x.amount + items[1].amount)";
+    SqlNode expression = TrinoDialect.INSTANCE.parseExpression(input, "test");
+    SqlNode rewritten =
+        CalciteExpressions.mapIdentifiers(
+            expression, field -> CalciteSqlBuilder.identifier("orders", field.getSimple()));
+    String rendered = TrinoDialect.INSTANCE.render(rewritten);
+    String expected = "transform(orders.items, X -> x.amount + orders.items[1].amount)";
+    assertEquals(
+        reference.createExpression(expected), reference.createExpression(rendered), rendered);
+    assertEquals(Set.of(List.of("orders", "items")), BoundExpression.columns(rewritten));
+  }
+
+  @Test
+  void decodesAndQuotesTrinoUnicodeLiterals() {
+    assertTrinoRoundTrip("U&'\\534E\\4E1C'");
+    assertTrinoRoundTrip("U&'O!0027Brien' UESCAPE '!'");
   }
 
   @Test

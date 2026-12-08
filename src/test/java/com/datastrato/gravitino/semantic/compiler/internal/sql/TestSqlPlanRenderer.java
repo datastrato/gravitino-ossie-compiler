@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.datastrato.gravitino.semantic.compiler.api.SemanticQuery.SortKey;
 import com.datastrato.gravitino.semantic.compiler.internal.binding.BoundExpression;
+import com.datastrato.gravitino.semantic.compiler.internal.ir.JoinedFields;
 import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.trino.TrinoDialect;
@@ -305,6 +306,155 @@ class TestSqlPlanRenderer {
         assertJoinsNumberedOrders(
             orderCounts(bound("orders.customer_id = customers.id"), filter, List.of()));
     assertEquals(filter.getPhysical().toString(), matches.getWhere().toString());
+  }
+
+  @Test
+  void evaluatesVolatileFiltersForEachMatchEvenWithoutADimensionReference() {
+    for (BoundExpression filter :
+        List.of(bound("rand() < 0.5"), bound("orders.paid AND rand() < 0.5", "orders"))) {
+      SqlSelect matches =
+          assertJoinsNumberedOrders(
+              orderCounts(
+                  bound("orders.customer_id = customers.id"),
+                  filter,
+                  List.of(new SemanticPlan.DimensionValue("region", bound("customers.region")))));
+      assertEquals(filter.getPhysical().toString(), matches.getWhere().toString());
+    }
+  }
+
+  @Test
+  void readsTheInlineFactSourceOnceAndPreservesTheOrderForEveryDraw() throws SQLException {
+    SemanticPlan plan =
+        orderCounts(
+            bound("orders.score > customers.threshold"),
+            null,
+            List.of(new SemanticPlan.DimensionValue("band", bound("customers.label"))));
+    Map<String, String> sources =
+        Map.of(
+            "orders", "SELECT RAND() AS score, 10 AS amount FROM (VALUES (1)) AS raw_orders(seed)",
+            "customers", "SELECT 0.5 AS threshold, 'high' AS label");
+    String sql =
+        TrinoDialect.INSTANCE.renderQuery(
+            new SqlPlanRenderer(TrinoDialect.INSTANCE, sources).render(plan));
+    assertTrue(sql.contains("raw_orders"), sql);
+    assertEquals(sql.indexOf("raw_orders"), sql.lastIndexOf("raw_orders"), sql);
+    try (Connection connection = DriverManager.getConnection("jdbc:calcite:");
+        Statement statement = connection.createStatement();
+        ResultSet rows = statement.executeQuery(sql.substring(0, sql.length() - 1))) {
+      assertTrue(rows.next());
+      assertEquals(1, rows.getInt("order_count"));
+      assertEquals(10, rows.getInt("revenue"));
+      assertFalse(rows.next());
+    }
+  }
+
+  @Test
+  void onlyEvaluatesSafeLookupFiltersOnUnreferencedDimensionKeys() {
+    BoundExpression join = bound("orders.customer_id = customers.id");
+    List<SemanticPlan.DimensionValue> dims =
+        List.of(new SemanticPlan.DimensionValue("region", bound("customers.region")));
+    SemanticPlan cast =
+        orderCounts(join, bound("CAST(customers.code AS INTEGER) > 0", "customers"), dims);
+    assertTrue(cast.getBranches().get(0).getLookups().isEmpty());
+    SemanticPlan nullTest = orderCounts(join, bound("customers.sketch IS NULL", "customers"), dims);
+    assertTrue(nullTest.getBranches().get(0).getLookups().get(0).evaluatesFilter());
+    String sql =
+        TrinoDialect.INSTANCE.renderQuery(
+            new SqlPlanRenderer(TrinoDialect.INSTANCE).render(nullTest));
+    assertFalse(sql.contains("_lookup_null"), sql);
+    assertTrue(sql.contains("NULL IS NULL"), sql);
+  }
+
+  @Test
+  void preservesNullForNamedFieldsOfAMissingRow() throws SQLException {
+    JoinedFields fields = new JoinedFields("customers", List.of("id", "_MATCHED"));
+    SqlNode value = fields.value(bound("COALESCE(customers._MATCHED, 'Unknown')").getPhysical());
+    SemanticPlan.JoinStep step =
+        new SemanticPlan.JoinStep(
+            List.of("oc"),
+            "orders",
+            "customers",
+            "LEFT",
+            "customers",
+            bound("orders.customer_id = customers.id"),
+            List.of("label"),
+            false,
+            fields.projection());
+    SemanticPlan.Branch branch =
+        new SemanticPlan.Branch(
+            "orders",
+            List.of(step),
+            null,
+            null,
+            List.of(),
+            List.of(
+                new SemanticPlan.DimensionValue(
+                    "label", bound("customers.label").withPhysical(value))),
+            true);
+    List<String> outputs = List.of("label");
+    SemanticPlan plan =
+        new SemanticPlan(
+            List.of(branch), outputs, List.of(), List.of(), List.of(), null, null, outputs);
+    Map<String, String> sources =
+        Map.of(
+            "orders",
+            "SELECT 1 AS customer_id UNION ALL SELECT 2",
+            "customers",
+            "SELECT 1 AS id, CAST(NULL AS VARCHAR) AS _MATCHED");
+    String sql =
+        TrinoDialect.INSTANCE.renderQuery(
+            new SqlPlanRenderer(TrinoDialect.INSTANCE, sources).render(plan));
+    assertTrue(sql.contains("_matched_"), sql);
+    List<String> labels = new ArrayList<>();
+    try (Connection connection = DriverManager.getConnection("jdbc:calcite:");
+        Statement statement = connection.createStatement();
+        ResultSet rows = statement.executeQuery(sql.substring(0, sql.length() - 1))) {
+      while (rows.next()) {
+        labels.add(rows.getString("label"));
+      }
+    }
+    assertEquals(2, labels.size());
+    assertTrue(labels.contains(null));
+    assertTrue(labels.contains("Unknown"));
+  }
+
+  @Test
+  void groupsAnIntegerLiteralByItsProjectionPosition() {
+    SemanticPlan.Branch branch =
+        new SemanticPlan.Branch(
+            "orders",
+            List.of(),
+            null,
+            null,
+            List.of(new SemanticPlan.Component("c0", bound("COUNT(*)"))),
+            List.of(new SemanticPlan.DimensionValue("year", bound("2026"))),
+            false);
+    SemanticPlan plan =
+        new SemanticPlan(
+            List.of(branch),
+            List.of("year"),
+            List.of(new SemanticPlan.MetricValue("n", bound("c0"), "n")),
+            List.of(),
+            List.of(),
+            null,
+            null,
+            List.of("year", "n"));
+    SqlSelect result = (SqlSelect) new SqlPlanRenderer(TrinoDialect.INSTANCE).render(plan);
+    SqlSelect grouped = ((SqlCall) result.getFrom()).operand(0);
+    assertEquals("1", grouped.getGroup().get(0).toString());
+  }
+
+  @Test
+  void projectsEachCaseInsensitivePhysicalKeyOnce() {
+    SemanticPlan plan =
+        orderCounts(
+            bound("orders.o_id > customers.id"),
+            null,
+            List.of(new SemanticPlan.DimensionValue("key_value", bound("orders.O_ID"))));
+    String sql =
+        TrinoDialect.INSTANCE.renderQuery(new SqlPlanRenderer(TrinoDialect.INSTANCE).render(plan));
+    assertTrue(sql.contains("_key_0"), sql);
+    assertFalse(sql.contains("_key_1"), sql);
   }
 
   @Test

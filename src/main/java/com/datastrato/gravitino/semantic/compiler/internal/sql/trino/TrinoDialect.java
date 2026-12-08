@@ -45,6 +45,14 @@ public final class TrinoDialect implements Dialect {
   private static final TrinoSqlDialect SQL_DIALECT =
       new TrinoSqlDialect(TrinoSqlDialect.DEFAULT_CONTEXT) {
         @Override
+        public void quoteStringLiteral(
+            StringBuilder buf, @Nullable String charsetName, String val) {
+          // Calcite has already decoded Unicode escapes. Trino accepts the value as a UTF-8
+          // literal.
+          super.quoteStringLiteral(buf, null, val);
+        }
+
+        @Override
         public void unparseSqlIntervalQualifier(
             SqlWriter writer, SqlIntervalQualifier qualifier, RelDataTypeSystem typeSystem) {
           // Trino accepts HOUR TO MINUTE. Calcite's Presto dialect emits MySQL's HOUR_MINUTE.

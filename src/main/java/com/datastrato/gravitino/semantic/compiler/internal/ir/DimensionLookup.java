@@ -18,6 +18,7 @@ import javax.annotation.Nullable;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
+import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
 
 /** Distinct join keys and grouping fields supplied by one first-hop subtree. */
@@ -106,7 +107,8 @@ public final class DimensionLookup {
           filterRoot = root;
         }
       }
-      if (filterRoot != null && inputs.size() != 1) {
+      if (filterRoot != null
+          && (inputs.size() != 1 || !safeOnUnmatchedKeys(joinedFilter.getPhysical()))) {
         return Collections.emptyList();
       }
     }
@@ -120,6 +122,36 @@ public final class DimensionLookup {
               root.equals(filterRoot)));
     }
     return ImmutableList.copyOf(result);
+  }
+
+  // The lookup evaluates its predicate even for dimension keys that no fact references.
+  private static boolean safeOnUnmatchedKeys(SqlNode node) {
+    if (node instanceof SqlIdentifier || node instanceof SqlLiteral) {
+      return true;
+    }
+    if (!(node instanceof SqlCall)) {
+      return false;
+    }
+    SqlCall call = (SqlCall) node;
+    switch (call.getKind()) {
+      case AND:
+      case OR:
+      case NOT:
+        return call.getOperandList().stream().allMatch(DimensionLookup::safeOnUnmatchedKeys);
+      case IS_NULL:
+      case IS_NOT_NULL:
+        return call.operand(0) instanceof SqlIdentifier;
+      case EQUALS:
+      case NOT_EQUALS:
+      case LESS_THAN:
+      case LESS_THAN_OR_EQUAL:
+      case GREATER_THAN:
+      case GREATER_THAN_OR_EQUAL:
+        return (call.operand(0) instanceof SqlIdentifier && call.operand(1) instanceof SqlLiteral)
+            || (call.operand(1) instanceof SqlIdentifier && call.operand(0) instanceof SqlLiteral);
+      default:
+        return false;
+    }
   }
 
   /** A required equality on a parent column prevents a NULL-extended row from matching. */

@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import javax.annotation.Nullable;
 import org.apache.calcite.sql.JoinConditionType;
 import org.apache.calcite.sql.JoinType;
@@ -36,6 +37,7 @@ import org.apache.calcite.sql.SqlJoin;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
+import org.apache.calcite.sql.SqlNumericLiteral;
 import org.apache.calcite.sql.SqlSelect;
 import org.apache.calcite.sql.SqlUnresolvedFunction;
 import org.apache.calcite.sql.SqlWindow;
@@ -236,7 +238,9 @@ public final class SqlPlanRenderer {
 
   private SqlNode branchSelect(Branch branch) {
     String home = branch.getHomeDataset();
-    BoundRelation rows = source(home);
+    SqlNode homeSource = sourceNode(home);
+    BoundRelation rows = BoundRelation.of(homeSource).as(home);
+    boolean originalRows = branch.requiresOriginalRows(homeSource);
     String keyRelationAlias = availableAlias(KEY_RELATION_ALIAS, Collections.singletonList(home));
     SqlNode filter = branch.getFilter() == null ? null : branch.getFilter().getPhysical();
     List<SqlNode> columns = new ArrayList<>();
@@ -268,15 +272,14 @@ public final class SqlPlanRenderer {
       } else if (filter != null && !outerFields.isEmpty()) {
         filter = mapIdentifiers(filter, field -> outerFields.getOrDefault(field.names, field));
       }
-    } else if (branch.getJoins().isEmpty()
-        || (branch.isAnchor() && branch.requiresOriginalRows())) {
+    } else if (branch.getJoins().isEmpty() || (branch.isAnchor() && originalRows)) {
       rows = joinSteps(rows, branch.getJoins());
       for (DimensionValue dimension : branch.getDimensions()) {
         SqlNode expression = dimension.getExpression().getPhysical();
         columns.add(aliased(expression, dimension.getOutput()));
-        // Group by the projected value when repeating a dimension could evaluate it again.
+        // Trino interprets an integer literal in GROUP BY as an output position.
         grouping.add(
-            branch.requiresOriginalRows()
+            originalRows || expression instanceof SqlNumericLiteral
                 ? SqlLiteral.createExactNumeric(Integer.toString(columns.size()), POS)
                 : expression);
       }
@@ -289,7 +292,7 @@ public final class SqlPlanRenderer {
       for (DimensionValue dimension : branch.getDimensions()) {
         homeColumns(dimension.getExpression().getPhysical(), home, keyColumns);
       }
-      if (branch.requiresOriginalRows()) {
+      if (originalRows) {
         return aggregateJoinedRows(branch, rows, keyColumns, filter);
       }
       if (joinedFilter) {
@@ -348,7 +351,7 @@ public final class SqlPlanRenderer {
     for (JoinStep step : joins) {
       rows =
           rows.join(
-              source(step.getToDataset(), step.getAlias()),
+              source(step),
               "INNER".equals(step.getJoinType()) ? JoinType.INNER : JoinType.LEFT,
               step.getCondition().getPhysical());
     }
@@ -365,7 +368,9 @@ public final class SqlPlanRenderer {
     for (Component component : branch.getComponents()) {
       homeColumns(component.getAggregate().getPhysical(), home, measureInputs);
     }
-    homeFields.addAll(measureInputs);
+    for (String field : measureInputs) {
+      addPhysicalColumn(homeFields, field);
+    }
     List<SqlNode> numbered = new ArrayList<>();
     for (String field : homeFields) {
       numbered.add(identifier(home, field));
@@ -475,17 +480,13 @@ public final class SqlPlanRenderer {
     List<JoinStep> steps = plan.getSteps();
     JoinStep first = steps.get(0);
     String target = first.getAlias();
-    BoundRelation lookup = source(first.getToDataset(), target);
+    BoundRelation lookup = source(first);
     for (int i = 1; i < steps.size(); i++) {
       JoinStep next = steps.get(i);
-      lookup =
-          lookup.join(
-              source(next.getToDataset(), next.getAlias()),
-              JoinType.LEFT,
-              next.getCondition().getPhysical());
+      lookup = lookup.join(source(next), JoinType.LEFT, next.getCondition().getPhysical());
     }
     List<SqlNode> projected = new ArrayList<>();
-    Map<String, String> aliases = new LinkedHashMap<>();
+    Map<String, String> aliases = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     Set<String> rightKeys = new LinkedHashSet<>();
     homeColumns(first.getCondition().getPhysical(), target, rightKeys);
     int nextKey = 0;
@@ -530,27 +531,9 @@ public final class SqlPlanRenderer {
     projection.add(aliased(predicate, flag));
     projection.add(aliased(SqlLiteral.createBoolean(true, POS), marker));
 
-    // Preserve the source type for overloaded operations on a missing row. These columns are
-    // always NULL and therefore add no distinct tuples, even when the source contains duplicates.
-    Map<List<String>, SqlIdentifier> nullFields = new LinkedHashMap<>();
-    SqlNode unmatched =
-        mapIdentifiers(
-            predicate,
-            field ->
-                nullFields.computeIfAbsent(
-                    field.names,
-                    key -> {
-                      String name = availableAlias("_lookup_null_" + nullFields.size(), outputs);
-                      SqlNode typedNull =
-                          SqlCase.createSwitched(
-                              POS,
-                              null,
-                              SqlNodeList.of(SqlLiteral.createBoolean(false, POS)),
-                              SqlNodeList.of(field),
-                              SqlLiteral.createNull(POS));
-                      projection.add(aliased(typedNull, name));
-                      return identifier(alias, name);
-                    }));
+    // Only simple null tests and scalar comparisons reach this lookup. A missing row supplies
+    // NULL for each input without requiring its physical type to support DISTINCT.
+    SqlNode unmatched = mapIdentifiers(predicate, field -> SqlLiteral.createNull(POS));
     return SqlCase.createSwitched(
         POS,
         null,
@@ -560,21 +543,32 @@ public final class SqlPlanRenderer {
   }
 
   private BoundRelation source(String dataset) {
-    return source(dataset, dataset);
+    return BoundRelation.of(sourceNode(dataset)).as(dataset);
   }
 
-  private BoundRelation source(String dataset, String alias) {
-    SqlNode table =
-        sources.containsKey(dataset)
-            ? dialect.parseSource(sources.get(dataset))
-            : identifier(dataset);
-    return BoundRelation.of(table).as(alias);
+  private SqlNode sourceNode(String dataset) {
+    return sources.containsKey(dataset)
+        ? dialect.parseSource(sources.get(dataset))
+        : identifier(dataset);
+  }
+
+  private BoundRelation source(JoinStep step) {
+    BoundRelation rows = BoundRelation.of(sourceNode(step.getToDataset())).as(step.getAlias());
+    return step.getSourceProjection().isEmpty()
+        ? rows
+        : rows.select(step.getSourceProjection(), null, null, false).as(step.getAlias());
+  }
+
+  private static void addPhysicalColumn(Set<String> columns, String field) {
+    if (columns.stream().noneMatch(field::equalsIgnoreCase)) {
+      columns.add(field);
+    }
   }
 
   private static void homeColumns(SqlNode expression, String home, Set<String> result) {
     for (List<String> field : BoundExpression.columns(expression)) {
       if (home.equals(field.get(0))) {
-        result.add(field.get(1));
+        addPhysicalColumn(result, field.get(1));
       }
     }
   }

@@ -4,6 +4,7 @@
 package com.datastrato.gravitino.semantic.compiler.internal.binding;
 
 import com.datastrato.gravitino.semantic.compiler.internal.sql.Dialect;
+import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteExpressions;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,7 +17,6 @@ import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlUnresolvedFunction;
-import org.apache.calcite.sql.util.SqlShuttle;
 
 /** Internal expression with resolved model references and expanded physical columns. */
 public final class BoundExpression {
@@ -26,15 +26,13 @@ public final class BoundExpression {
    */
   public static Set<List<String>> columns(SqlNode expression) {
     Set<List<String>> columns = new LinkedHashSet<>();
-    expression.accept(
-        new SqlShuttle() {
-          @Override
-          public SqlNode visit(SqlIdentifier field) {
-            if (field.names.size() == 2) {
-              columns.add(field.names);
-            }
-            return field;
+    CalciteExpressions.mapIdentifiers(
+        expression,
+        field -> {
+          if (field.names.size() == 2) {
+            columns.add(field.names);
           }
+          return field;
         });
     return columns;
   }

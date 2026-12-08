@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javax.annotation.Nullable;
+import org.apache.calcite.sql.SqlIdentifier;
+import org.apache.calcite.sql.SqlNode;
 
 /**
  * The Semantic IR: the lowering plan in model terms. Branches aggregate components at their home
@@ -158,7 +160,9 @@ public final class SemanticPlan {
       this.filter = filter;
       BoundExpression joinedFilter = getJoinedFilter();
       this.requiresOriginalRows =
-          (joinedFilter != null && !BoundExpression.deterministic(joinedFilter.getPhysical()))
+          (!this.joins.isEmpty()
+                  && filter != null
+                  && !BoundExpression.deterministic(filter.getPhysical()))
               || this.joins.stream()
                   .anyMatch(
                       step -> !BoundExpression.deterministic(step.getCondition().getPhysical()))
@@ -255,11 +259,23 @@ public final class SemanticPlan {
     }
 
     /**
-     * @return whether a join condition, joined filter, or grouping dimension can vary between rows
-     *     with the same keys
+     * @return whether a join condition, filter, or grouping dimension can vary between rows with
+     *     the same keys
      */
     public boolean requiresOriginalRows() {
       return requiresOriginalRows;
+    }
+
+    /**
+     * An inline query may sample rows or generate different keys on each scan. Dimension lookups
+     * already read the home once, but a general key relation would read the query twice.
+     *
+     * @param homeSource parsed home table name or inline query
+     * @return whether this source requires a single scan of the original rows
+     */
+    public boolean requiresOriginalRows(SqlNode homeSource) {
+      return requiresOriginalRows
+          || (!joins.isEmpty() && lookups.isEmpty() && !(homeSource instanceof SqlIdentifier));
     }
 
     /**
@@ -305,6 +321,7 @@ public final class SemanticPlan {
     private final String joinType;
     private final String toDataset;
     private final BoundExpression condition;
+    private final List<SqlNode> sourceProjection;
 
     /**
      * Creates a join step.
@@ -327,6 +344,39 @@ public final class SemanticPlan {
         BoundExpression condition,
         List<String> dimensions,
         boolean filter) {
+      this(
+          path,
+          parentAlias,
+          alias,
+          joinType,
+          toDataset,
+          condition,
+          dimensions,
+          filter,
+          Collections.emptyList());
+    }
+
+    /**
+     * @param path relationship names from the home to this join
+     * @param parentAlias SQL alias of the preceding path prefix
+     * @param alias SQL alias of this path
+     * @param joinType LEFT or INNER
+     * @param toDataset dataset the step joins to
+     * @param condition bound ON predicate
+     * @param dimensions dimension outputs using this path
+     * @param filter whether the filter reads this path
+     * @param sourceProjection source columns and a row-presence marker, or empty for a plain source
+     */
+    public JoinStep(
+        List<String> path,
+        String parentAlias,
+        String alias,
+        String joinType,
+        String toDataset,
+        BoundExpression condition,
+        List<String> dimensions,
+        boolean filter,
+        List<SqlNode> sourceProjection) {
       this.path = immutable(path);
       this.parentAlias = parentAlias;
       this.alias = alias;
@@ -335,6 +385,7 @@ public final class SemanticPlan {
       this.joinType = joinType;
       this.toDataset = toDataset;
       this.condition = condition;
+      this.sourceProjection = immutable(sourceProjection);
     }
 
     /**
@@ -398,6 +449,13 @@ public final class SemanticPlan {
      */
     public BoundExpression getCondition() {
       return condition;
+    }
+
+    /**
+     * @return columns projected before this join, or empty for a plain source
+     */
+    public List<SqlNode> getSourceProjection() {
+      return sourceProjection;
     }
   }
 
