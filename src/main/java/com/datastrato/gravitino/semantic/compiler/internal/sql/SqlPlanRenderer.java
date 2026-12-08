@@ -19,6 +19,7 @@ import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.JoinS
 import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.MetricValue;
 import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.WindowStep;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -37,6 +38,7 @@ import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlSelect;
 import org.apache.calcite.sql.SqlUnresolvedFunction;
+import org.apache.calcite.sql.SqlWindow;
 import org.apache.calcite.sql.fun.SqlCase;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.util.SqlShuttle;
@@ -44,11 +46,10 @@ import org.apache.calcite.sql.util.SqlShuttle;
 /**
  * Assembles a {@link SemanticPlan} into a Calcite query tree that any {@link Dialect} can render.
  *
- * <p>Each branch reads its home dataset, deduplicates (join key, dimension value) pairs through a
- * key relation, and joins the home rows back so duplicate dimension rows cannot multiply the
- * aggregates. Grouped branches combine through UNION ALL with one row per dimension tuple. Physical
- * expressions qualify columns by dataset name, dimension columns by their output names, and
- * component values by branch alias and component name.
+ * <p>Each branch counts a home row once in every group it matches after filtering. Grouped branches
+ * combine through UNION ALL with one row per dimension tuple. Physical expressions qualify columns
+ * by dataset name, dimension columns by their output names, and component values by branch alias
+ * and component name.
  */
 public final class SqlPlanRenderer {
   private static final String KEYS_QUERY = "keys";
@@ -267,16 +268,16 @@ public final class SqlPlanRenderer {
       } else if (filter != null && !outerFields.isEmpty()) {
         filter = mapIdentifiers(filter, field -> outerFields.getOrDefault(field.names, field));
       }
-    } else if (branch.getJoins().isEmpty()) {
+    } else if (branch.getJoins().isEmpty()
+        || (branch.isAnchor() && branch.filtersBeforeDeduplication())) {
+      rows = joinSteps(rows, branch.getJoins());
       for (DimensionValue dimension : branch.getDimensions()) {
         SqlNode expression = dimension.getExpression().getPhysical();
         grouping.add(expression);
         columns.add(aliased(expression, dimension.getOutput()));
       }
     } else {
-      boolean joinedFilter =
-          branch.getFilter() != null
-              && branch.getFilter().getDatasets().stream().anyMatch(name -> !name.equals(home));
+      boolean joinedFilter = branch.getJoinedFilter() != null;
       Set<String> keyColumns = new LinkedHashSet<>();
       for (JoinStep join : branch.getJoins()) {
         homeColumns(join.getCondition().getPhysical(), home, keyColumns);
@@ -286,6 +287,9 @@ public final class SqlPlanRenderer {
       }
       if (joinedFilter) {
         homeColumns(filter, home, keyColumns);
+      }
+      if (branch.filtersBeforeDeduplication()) {
+        return aggregateFilteredRows(branch, rows, keyColumns, filter);
       }
       List<SqlNode> keyProjection = new ArrayList<>();
       for (String key : keyColumns) {
@@ -298,14 +302,7 @@ public final class SqlPlanRenderer {
       SqlNode keyFilter =
           !joinedFilter && filter != null && BoundExpression.deterministic(filter) ? filter : null;
       BoundRelation lookup = rows.select(keyProjection, keyFilter, null, true).as(home);
-      for (JoinStep join : branch.getJoins()) {
-        JoinType type = "INNER".equals(join.getJoinType()) ? JoinType.INNER : JoinType.LEFT;
-        lookup =
-            lookup.join(
-                source(join.getToDataset(), join.getAlias()),
-                type,
-                join.getCondition().getPhysical());
-      }
+      lookup = joinSteps(lookup, branch.getJoins());
       List<SqlNode> keyAndDimensions = new ArrayList<>();
       SqlNode on = null;
       int id = 0;
@@ -340,6 +337,92 @@ public final class SqlPlanRenderer {
         filter = null;
       }
     }
+    return aggregate(branch, rows, columns, grouping, filter);
+  }
+
+  private BoundRelation joinSteps(BoundRelation rows, List<JoinStep> joins) {
+    for (JoinStep step : joins) {
+      rows =
+          rows.join(
+              source(step.getToDataset(), step.getAlias()),
+              "INNER".equals(step.getJoinType()) ? JoinType.INNER : JoinType.LEFT,
+              step.getCondition().getPhysical());
+    }
+    return rows;
+  }
+
+  private SqlNode aggregateFilteredRows(
+      Branch branch, BoundRelation rows, Set<String> homeFields, SqlNode filter) {
+    String home = branch.getHomeDataset();
+    Set<String> measureInputs = new LinkedHashSet<>();
+    for (Component component : branch.getComponents()) {
+      homeColumns(component.getAggregate().getPhysical(), home, measureInputs);
+    }
+    homeFields.addAll(measureInputs);
+    List<SqlNode> numbered = new ArrayList<>();
+    for (String field : homeFields) {
+      numbered.add(identifier(home, field));
+    }
+    // Number the original facts once, before a join can duplicate even identical input rows.
+    String rowId = availableAlias("_fact_row", homeFields);
+    SqlWindow window =
+        SqlWindow.create(
+            null,
+            null,
+            SqlNodeList.EMPTY,
+            SqlNodeList.EMPTY,
+            SqlLiteral.createBoolean(false, POS),
+            null,
+            null,
+            null,
+            POS);
+    numbered.add(
+        aliased(
+            SqlStdOperatorTable.OVER.createCall(
+                POS, SqlStdOperatorTable.ROW_NUMBER.createCall(POS), window),
+            rowId));
+    rows = joinSteps(rows.select(numbered, null, null, false).as(home), branch.getJoins());
+
+    List<SqlNode> matched = new ArrayList<>();
+    matched.add(identifier(home, rowId));
+    for (String field : measureInputs) {
+      matched.add(identifier(home, field));
+    }
+    List<String> occupied = new ArrayList<>(measureInputs);
+    occupied.add(rowId);
+    List<SqlNode> columns = new ArrayList<>();
+    List<SqlNode> grouping = new ArrayList<>();
+    for (DimensionValue dimension : branch.getDimensions()) {
+      SqlNode expression = dimension.getExpression().getPhysical();
+      String name = availableAlias(dimension.getOutput(), occupied);
+      occupied.add(name);
+      matched.add(aliased(expression, name));
+      SqlNode value = identifier(home, name);
+      columns.add(aliased(value, dimension.getOutput()));
+      grouping.add(value);
+    }
+    rows = rows.select(matched, filter, null, false).as(home);
+
+    // Group the surviving matches by fact and projected dimension values. All matches of
+    // a fact have the same measure inputs, even when their types cannot be grouped in SQL.
+    List<SqlNode> factGroup = new ArrayList<>();
+    factGroup.add(identifier(home, rowId));
+    factGroup.addAll(grouping);
+    List<SqlNode> perFact = new ArrayList<>(factGroup);
+    for (String field : measureInputs) {
+      perFact.add(
+          aliased(SqlStdOperatorTable.ANY_VALUE.createCall(POS, identifier(home, field)), field));
+    }
+    rows = rows.select(perFact, null, factGroup, false).as(home);
+    return aggregate(branch, rows, columns, grouping, null);
+  }
+
+  private static SqlNode aggregate(
+      Branch branch,
+      BoundRelation rows,
+      List<SqlNode> columns,
+      List<SqlNode> grouping,
+      @Nullable SqlNode filter) {
     for (Component component : branch.getComponents()) {
       columns.add(aliased(component.getAggregate().getPhysical(), component.getName()));
     }
@@ -351,7 +434,7 @@ public final class SqlPlanRenderer {
         .sql();
   }
 
-  private static String availableAlias(String preferred, List<String> occupied) {
+  private static String availableAlias(String preferred, Collection<String> occupied) {
     String name = preferred;
     while (occupied.stream().anyMatch(name::equalsIgnoreCase)) {
       name += "_";

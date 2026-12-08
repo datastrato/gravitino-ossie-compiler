@@ -55,10 +55,9 @@ public final class DimensionLookup {
   }
 
   static List<DimensionLookup> plan(
-      String home,
       List<JoinStep> joins,
       List<DimensionValue> dimensions,
-      @Nullable BoundExpression filter) {
+      @Nullable BoundExpression joinedFilter) {
     Map<String, List<JoinStep>> subtrees = new LinkedHashMap<>();
     Map<String, String> roots = new LinkedHashMap<>();
     for (JoinStep step : joins) {
@@ -98,13 +97,9 @@ public final class DimensionLookup {
       }
     }
     String filterRoot = null;
-    if (filter != null
-        && filter.getDatasets().stream().anyMatch(dataset -> !dataset.equals(home))) {
-      if (!BoundExpression.deterministic(filter.getPhysical())) {
-        return Collections.emptyList();
-      }
+    if (joinedFilter != null) {
       Set<String> inputs = new LinkedHashSet<>();
-      for (List<String> field : BoundExpression.columns(filter.getPhysical())) {
+      for (List<String> field : BoundExpression.columns(joinedFilter.getPhysical())) {
         String root = roots.get(field.get(0));
         inputs.add(root);
         if (root != null && !projected.contains(field)) {

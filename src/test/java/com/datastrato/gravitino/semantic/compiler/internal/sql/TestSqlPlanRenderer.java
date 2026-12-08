@@ -19,9 +19,14 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlIdentifier;
+import org.apache.calcite.sql.SqlJoin;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlSelect;
 import org.apache.calcite.sql.dialect.TrinoSqlDialect;
@@ -229,6 +234,104 @@ class TestSqlPlanRenderer {
       assertEquals(100, rows.getInt("revenue"));
       assertFalse(rows.next());
     }
+  }
+
+  private static SemanticPlan filteredOrderCounts(
+      String condition, List<SemanticPlan.DimensionValue> dimensions) {
+    SqlNode predicate = TrinoDialect.INSTANCE.parseExpression(condition, "filter");
+    SemanticPlan.Branch branch =
+        new SemanticPlan.Branch(
+            "orders",
+            List.of(
+                new SemanticPlan.JoinStep(
+                    List.of("orders_to_customers"),
+                    "orders",
+                    "customers",
+                    "LEFT",
+                    "customers",
+                    bound("orders.customer_id = customers.id"),
+                    List.of(),
+                    true)),
+            new SemanticPlan.KeyRelation(List.of("orders.customer_id")),
+            new BoundExpression(predicate, predicate, Set.of("customers")),
+            List.of(
+                new SemanticPlan.Component("c0", bound("COUNT(*)")),
+                new SemanticPlan.Component("c1", bound("SUM(orders.amount)"))),
+            dimensions,
+            false);
+    List<String> outputs = new ArrayList<>(branch.getGroupBy());
+    outputs.add("order_count");
+    outputs.add("revenue");
+    return new SemanticPlan(
+        List.of(branch),
+        branch.getGroupBy(),
+        List.of(
+            new SemanticPlan.MetricValue("order_count", bound("c0"), "order_count"),
+            new SemanticPlan.MetricValue("revenue", bound("c1"), "revenue")),
+        List.of(),
+        List.of(),
+        null,
+        null,
+        outputs);
+  }
+
+  @Test
+  void evaluatesVolatileFiltersOnJoinedOrdersBeforeDeduplication() {
+    String condition = "customers.region = 'EAST' AND rand() < 0.5";
+    SemanticPlan plan = filteredOrderCounts(condition, List.of());
+    assertNull(plan.getBranches().get(0).getKeyRelation());
+    SqlSelect result = (SqlSelect) new SqlPlanRenderer(TrinoDialect.INSTANCE).render(plan);
+    SqlSelect totals = ((SqlCall) result.getFrom()).operand(0);
+    SqlSelect perFact = ((SqlCall) totals.getFrom()).operand(0);
+    SqlSelect matches = ((SqlCall) perFact.getFrom()).operand(0);
+    SqlSelect orders = ((SqlCall) ((SqlJoin) matches.getFrom()).getLeft()).operand(0);
+
+    assertTrue(
+        TrinoDialect.INSTANCE
+            .renderQuery(orders)
+            .contains("ROW_NUMBER() OVER () AS \"_fact_row\""));
+    assertFalse(orders.isDistinct());
+    assertEquals(bound(condition).getPhysical().toString(), matches.getWhere().toString());
+    assertEquals(1, perFact.getGroup().size());
+    assertEquals(List.of("orders", "_fact_row"), ((SqlIdentifier) perFact.getGroup().get(0)).names);
+  }
+
+  @Test
+  void countsIdenticalOrdersOncePerQualifyingGroup() throws SQLException {
+    SemanticPlan plan =
+        filteredOrderCounts(
+            "customers.id IS NULL OR rand() < customers.keep_rate",
+            List.of(
+                new SemanticPlan.DimensionValue(
+                    "amount", bound("COALESCE(customers.region, 'NONE')")),
+                new SemanticPlan.DimensionValue("model_year", bound("2026"))));
+    Map<String, String> sources =
+        Map.of(
+            "orders",
+                "SELECT 7 AS customer_id, 100 AS amount UNION ALL SELECT 7, 100 "
+                    + "UNION ALL SELECT 8, 40 UNION ALL SELECT 9, 60",
+            "customers",
+                "SELECT 7 AS id, 'EAST' AS region, 0 AS keep_rate "
+                    + "UNION ALL SELECT 7, 'EAST', 1 UNION ALL SELECT 7, 'EAST', 1 "
+                    + "UNION ALL SELECT 7, 'WEST', 1 UNION ALL SELECT 9, 'WEST', 0");
+    String sql =
+        TrinoDialect.INSTANCE.renderQuery(
+            new SqlPlanRenderer(TrinoDialect.INSTANCE, sources).render(plan));
+    Map<String, List<Integer>> counts = new HashMap<>();
+    try (Connection connection = DriverManager.getConnection("jdbc:calcite:");
+        Statement statement = connection.createStatement();
+        ResultSet rows = statement.executeQuery(sql.substring(0, sql.length() - 1))) {
+      while (rows.next()) {
+        assertEquals(2026, rows.getInt("model_year"));
+        assertNull(
+            counts.put(
+                rows.getString("amount"),
+                List.of(rows.getInt("order_count"), rows.getInt("revenue"))));
+      }
+    }
+    assertEquals(
+        Map.of("EAST", List.of(2, 200), "WEST", List.of(2, 200), "NONE", List.of(1, 40)),
+        counts);
   }
 
   @Test

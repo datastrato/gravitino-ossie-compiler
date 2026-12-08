@@ -129,6 +129,7 @@ public final class SemanticPlan {
     private final List<DimensionLookup> lookups;
     @Nullable private final KeyRelation keyRelation;
     @Nullable private final BoundExpression filter;
+    private final boolean filterBeforeDeduplication;
     private final List<Component> components;
     private final List<DimensionValue> dimensions;
     private final boolean anchor;
@@ -154,9 +155,15 @@ public final class SemanticPlan {
         boolean anchor) {
       this.homeDataset = homeDataset;
       this.joins = immutable(joins);
-      this.lookups = DimensionLookup.plan(homeDataset, this.joins, dimensions, filter);
-      this.keyRelation = lookups.isEmpty() ? keyRelation : null;
       this.filter = filter;
+      BoundExpression joinedFilter = getJoinedFilter();
+      this.filterBeforeDeduplication =
+          joinedFilter != null && !BoundExpression.deterministic(joinedFilter.getPhysical());
+      this.lookups =
+          filterBeforeDeduplication
+              ? Collections.emptyList()
+              : DimensionLookup.plan(this.joins, dimensions, joinedFilter);
+      this.keyRelation = !filterBeforeDeduplication && lookups.isEmpty() ? keyRelation : null;
       this.components = immutable(components);
       this.dimensions = immutable(dimensions);
       this.anchor = anchor;
@@ -228,6 +235,24 @@ public final class SemanticPlan {
     @Nullable
     public BoundExpression getFilter() {
       return filter;
+    }
+
+    /**
+     * @return the filter when it references a joined dataset, or null otherwise
+     */
+    @Nullable
+    public BoundExpression getJoinedFilter() {
+      return filter != null
+              && filter.getDatasets().stream().anyMatch(name -> !homeDataset.equals(name))
+          ? filter
+          : null;
+    }
+
+    /**
+     * @return whether the filter needs the original joined rows because its result can vary
+     */
+    public boolean filtersBeforeDeduplication() {
+      return filterBeforeDeduplication;
     }
 
     /**
