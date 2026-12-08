@@ -96,6 +96,8 @@ public final class TrinoDialect implements Dialect {
           if ((kind == SqlKind.BETWEEN
                   || kind == SqlKind.IN
                   || kind == SqlKind.NOT_IN
+                  || kind == SqlKind.IS_DISTINCT_FROM
+                  || kind == SqlKind.IS_NOT_DISTINCT_FROM
                   || kind == SqlKind.LIKE)
               && (leftPrec >= predicatePrec || rightPrec >= predicatePrec)) {
             // Trino allows one predicate per value. Keep its grouping under another predicate.

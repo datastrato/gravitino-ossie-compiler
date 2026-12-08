@@ -4,6 +4,7 @@
 package com.datastrato.gravitino.semantic.compiler.internal.sql.trino;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,6 +15,9 @@ import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSq
 import io.trino.sql.parser.SqlParser;
 import java.util.List;
 import java.util.Set;
+import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlIdentifier;
+import org.apache.calcite.sql.SqlLambda;
 import org.apache.calcite.sql.SqlNode;
 import org.junit.jupiter.api.Test;
 
@@ -69,6 +73,31 @@ class TestTrinoDialect {
   }
 
   @Test
+  void avoidsCapturingAQualifiedColumnInsideNestedLambdas() {
+    String text =
+        "transform(items, facts -> transform(items, facts_ -> facts.id + facts_.id + id))";
+    SqlCall bound =
+        (SqlCall)
+            CalciteExpressions.mapIdentifiers(
+                TrinoDialect.INSTANCE.parseExpression(text, "test"),
+                field -> CalciteSqlBuilder.identifier("facts", field.getSimple()));
+    SqlLambda outer = bound.operand(1);
+    String parameter = ((SqlIdentifier) outer.getParameters().get(0)).getSimple();
+    assertFalse(parameter.equalsIgnoreCase("facts"));
+    String expected =
+        "transform(facts.items, "
+            + parameter
+            + " -> transform(facts.items, facts_ -> "
+            + parameter
+            + ".id + facts_.id + facts.id))";
+    assertEquals(
+        reference.createExpression(expected),
+        reference.createExpression(TrinoDialect.INSTANCE.render(bound)));
+    assertEquals(
+        Set.of(List.of("facts", "items"), List.of("facts", "id")), BoundExpression.columns(bound));
+  }
+
+  @Test
   void rendersBetweenWithoutACalciteOnlyKeyword() {
     for (String text :
         List.of(
@@ -118,6 +147,16 @@ class TestTrinoDialect {
             "FALSE = (x NOT IN (1, 2))",
             "(s LIKE 'a%') = TRUE",
             "FALSE IS DISTINCT FROM (s NOT LIKE 'a!%' ESCAPE '!')")) {
+      assertTrinoRoundTrip(text);
+    }
+  }
+
+  @Test
+  void preservesNullSafePredicatesInsideComparisons() {
+    for (String text :
+        List.of(
+            "(i IS DISTINCT FROM 2) = TRUE", "(i IS NOT DISTINCT FROM 2) = TRUE",
+            "TRUE = (a IS DISTINCT FROM b)", "(a IS DISTINCT FROM b) IS DISTINCT FROM FALSE")) {
       assertTrinoRoundTrip(text);
     }
   }
@@ -275,6 +314,41 @@ class TestTrinoDialect {
     assertThrows(
         DialectException.class,
         () -> TrinoDialect.INSTANCE.parseExpression("DECIMAL 'abc'", "test"));
+  }
+
+  @Test
+  void preservesDecimalsWithATrailingPoint() {
+    for (String text : List.of("1. / 2", "-1.", "ROW(0001., 1.0, 0.25, 1.e2, 1, '1.')")) {
+      assertTrinoRoundTrip(text);
+    }
+  }
+
+  @Test
+  void preservesJsonLiteralsInExpressionsAndInlineSources() {
+    String literal = "JSON /* payload */ '{\"name\":\"O''Brien\"}'";
+    assertTrinoRoundTrip(literal);
+    String query = "SELECT " + literal + " AS item";
+    String sql = TrinoDialect.INSTANCE.renderQuery(TrinoDialect.INSTANCE.parseSource(query));
+    assertEquals(
+        reference.createStatement(query),
+        reference.createStatement(sql.substring(0, sql.length() - 1)));
+  }
+
+  @Test
+  void parsesNativeArrayTypesInCasts() {
+    for (String text :
+        List.of(
+            "element_at(CAST(xs AS ARRAY(BIGINT)), 1)",
+            "TRY_CAST(xs AS ARRAY /* element */ (ARRAY(DECIMAL(8, 2))))",
+            "CAST(items AS ARRAY(MAP(VARCHAR, ARRAY(BIGINT))))",
+            "CAST(x AS ROW(items ARRAY(BIGINT), label VARCHAR))",
+            "CAST(ARRAY[CAST(x AS ARRAY(BIGINT))] AS ARRAY(ARRAY(BIGINT)))",
+            "ROW('AS ARRAY(BIGINT)', map(ARRAY[1], ARRAY[2]), CAST(x AS ARRAY(BIGINT)))")) {
+      assertTrinoRoundTrip(text);
+    }
+    assertThrows(
+        DialectException.class,
+        () -> TrinoDialect.INSTANCE.parseExpression("CAST(x AS ARRAY(BIGINT, INTEGER))", "test"));
   }
 
   @Test

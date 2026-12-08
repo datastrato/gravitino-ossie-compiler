@@ -470,6 +470,33 @@ class TestSqlPlanRenderer {
   }
 
   @Test
+  void filtersLocalDatesBeforeDeduplicatingEqualInstants() {
+    BoundExpression join = bound("orders.customer_id = customers.id");
+    List<SemanticPlan.DimensionValue> dimensions =
+        List.of(new SemanticPlan.DimensionValue("seen_at", bound("customers.seen_at")));
+    for (BoundExpression filter :
+        List.of(
+            bound("CAST(customers.seen_at AS DATE) = DATE '2023-12-31'", "customers"),
+            bound("CAST(customers.seen_at AS DATE) = orders.order_day", "customers", "orders"))) {
+      SqlSelect matches = assertJoinsNumberedOrders(orderCounts(join, filter, dimensions));
+      assertEquals(filter.getPhysical().toString(), matches.getWhere().toString());
+    }
+  }
+
+  @Test
+  void keepsLookupsForComparisonsOfProjectedValues() {
+    BoundExpression join = bound("orders.customer_id = customers.id");
+    List<SemanticPlan.DimensionValue> dims =
+        List.of(new SemanticPlan.DimensionValue("region", bound("customers.region")));
+    BoundExpression predicate =
+        bound(
+            "customers.region IN ('EAST', 'WEST') AND CAST(orders.amount AS BIGINT) > 10",
+            "customers",
+            "orders");
+    assertEquals(1, orderCounts(join, predicate, dims).getBranches().get(0).getLookups().size());
+  }
+
+  @Test
   void onlyEvaluatesSafeLookupFiltersOnUnreferencedDimensionKeys() {
     BoundExpression join = bound("orders.customer_id = customers.id");
     List<SemanticPlan.DimensionValue> dims =

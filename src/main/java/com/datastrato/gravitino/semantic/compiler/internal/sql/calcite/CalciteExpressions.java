@@ -5,10 +5,17 @@ package com.datastrato.gravitino.semantic.compiler.internal.sql.calcite;
 
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
 import com.google.common.collect.ImmutableSet;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlDialect;
@@ -17,9 +24,11 @@ import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlLambda;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.parser.SqlParseException;
 import org.apache.calcite.sql.parser.SqlParser;
 import org.apache.calcite.sql.pretty.SqlPrettyWriter;
+import org.apache.calcite.sql.util.SqlBasicVisitor;
 import org.apache.calcite.sql.util.SqlShuttle;
 
 /**
@@ -141,44 +150,110 @@ public final class CalciteExpressions {
    * @return rewritten expression
    */
   public static SqlNode mapIdentifiers(SqlNode node, Function<SqlIdentifier, SqlNode> resolve) {
-    return node.accept(
-        new SqlShuttle() {
-          private final Set<String> locals = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    List<SqlNode> replacements = new ArrayList<>();
+    Set<String> captured = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    SqlNode result =
+        node.accept(
+            new ScopedIdentifiers(
+                Collections.emptyMap(),
+                (id, locals) -> {
+                  SqlNode replacement = resolve.apply(id);
+                  replacements.add(replacement);
+                  if (replacement != id && !locals.isEmpty()) {
+                    collectCapturedNames(replacement, locals, captured);
+                  }
+                  return replacement;
+                }));
+    if (captured.isEmpty()) {
+      return result;
+    }
 
+    Set<String> occupied = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    result.accept(
+        new SqlBasicVisitor<Void>() {
           @Override
-          public SqlNode visit(SqlIdentifier identifier) {
-            if (identifier.isStar()
-                || locals.contains(identifier.names.get(0))
-                || isNiladicFunction(identifier)) {
-              return identifier;
-            }
-            return resolve.apply(identifier);
-          }
-
-          @Override
-          public SqlNode visit(SqlCall call) {
-            if (call instanceof SqlLambda) {
-              SqlLambda lambda = (SqlLambda) call;
-              Set<String> saved = new LinkedHashSet<>(locals);
-              for (SqlNode parameter : lambda.getParameters()) {
-                locals.add(((SqlIdentifier) parameter).getSimple());
-              }
-              SqlNode body = lambda.getExpression().accept(this);
-              locals.clear();
-              locals.addAll(saved);
-              return body == lambda.getExpression()
-                  ? lambda
-                  : new SqlLambda(lambda.getParserPosition(), lambda.getParameters(), body);
-            }
-            if (call.getKind() == SqlKind.DOT) {
-              // The right operand names a member of the row produced by the left operand.
-              SqlNode row = call.operand(0).accept(this);
-              return row == call.operand(0)
-                  ? call
-                  : call.getOperator().createCall(call.getParserPosition(), row, call.operand(1));
-            }
-            return super.visit(call);
+          public Void visit(SqlIdentifier id) {
+            occupied.add(id.names.get(0));
+            return null;
           }
         });
+    Map<String, String> renames = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    for (String name : captured) {
+      String fresh = name + "_";
+      while (!occupied.add(fresh)) {
+        fresh += "_";
+      }
+      renames.put(name, fresh);
+    }
+    // Rename the original bound references before inserting the already-resolved free ones.
+    Iterator<SqlNode> values = replacements.iterator();
+    return node.accept(new ScopedIdentifiers(renames, (id, locals) -> values.next()));
+  }
+
+  // An expanded field can itself contain lambdas. Only its free references can be captured.
+  private static void collectCapturedNames(
+      SqlNode replacement, Set<String> locals, Set<String> captured) {
+    replacement.accept(
+        new ScopedIdentifiers(
+            Collections.emptyMap(),
+            (id, ignored) -> {
+              String name = id.names.get(0);
+              if (locals.contains(name)) {
+                captured.add(name);
+              }
+              return id;
+            }));
+  }
+
+  private static final class ScopedIdentifiers extends SqlShuttle {
+    private final Set<String> locals = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    private final Map<String, String> renames;
+    private final BiFunction<SqlIdentifier, Set<String>, SqlNode> resolve;
+
+    ScopedIdentifiers(
+        Map<String, String> renames, BiFunction<SqlIdentifier, Set<String>, SqlNode> resolve) {
+      this.renames = renames;
+      this.resolve = resolve;
+    }
+
+    private SqlIdentifier rename(SqlIdentifier id) {
+      String name = renames.get(id.names.get(0));
+      return name == null ? id : id.setName(0, name);
+    }
+
+    @Override
+    public SqlNode visit(SqlIdentifier id) {
+      if (locals.contains(id.names.get(0))) {
+        return rename(id);
+      }
+      return id.isStar() || isNiladicFunction(id) ? id : resolve.apply(id, locals);
+    }
+
+    @Override
+    public SqlNode visit(SqlCall call) {
+      if (call instanceof SqlLambda) {
+        SqlLambda lambda = (SqlLambda) call;
+        Set<String> saved = new LinkedHashSet<>(locals);
+        SqlNodeList parameters = lambda.getParameters();
+        for (SqlNode parameter : parameters) {
+          locals.add(((SqlIdentifier) parameter).getSimple());
+        }
+        SqlNodeList names = renames.isEmpty() ? parameters : (SqlNodeList) parameters.accept(this);
+        SqlNode body = lambda.getExpression().accept(this);
+        locals.clear();
+        locals.addAll(saved);
+        return body == lambda.getExpression() && names == parameters
+            ? lambda
+            : new SqlLambda(lambda.getParserPosition(), names, body);
+      }
+      if (call.getKind() == SqlKind.DOT) {
+        // The right operand names a member of the row produced by the left operand.
+        SqlNode row = call.operand(0).accept(this);
+        return row == call.operand(0)
+            ? call
+            : call.getOperator().createCall(call.getParserPosition(), row, call.operand(1));
+      }
+      return super.visit(call);
+    }
   }
 }

@@ -5,6 +5,7 @@ package com.datastrato.gravitino.semantic.compiler.internal.sql.trino;
 
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
 import com.google.common.base.CharMatcher;
+import java.math.BigDecimal;
 import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -18,6 +19,7 @@ import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlLambda;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.SqlNumericLiteral;
 import org.apache.calcite.sql.fun.SqlLibraryOperators;
 import org.apache.calcite.sql.parser.SqlParserUtil;
 import org.apache.calcite.sql.util.SqlShuttle;
@@ -30,7 +32,8 @@ final class TrinoExpressions {
   // Possessive repetition keeps long literals from recursing once per character.
   private static final String DOUBLE_QUOTED = "\"(?:[^\"]++|\"\")*+\"";
   private static final String COMMENT = "--[^\\r\\n]*|/\\*[\\s\\S]*?\\*/";
-  private static final String TRIVIA = "(?:\\s++|" + COMMENT + ")*+";
+  static final String QUOTED_OR_COMMENT = String.join("|", STRING, DOUBLE_QUOTED, COMMENT);
+  static final String TRIVIA = "(?:\\s++|" + COMMENT + ")*+";
   private static final Pattern UNICODE_STRINGS =
       Pattern.compile(
           "\\bU&(?<body>"
@@ -65,6 +68,8 @@ final class TrinoExpressions {
       String.join(
           TRIVIA, "\\bAT\\b", "TIME\\b", "ZONE\\b", "(?<zone>" + STRING + "|" + INTERVAL + ")");
   private static final String DECIMAL = "\\bDECIMAL\\b" + TRIVIA + "(?<decimal>" + STRING + ")";
+  private static final String TRAILING_POINT = "\\b(?<point>[0-9]++\\.)(?![\\w.])";
+  private static final String JSON = "\\bJSON\\b" + TRIVIA + "(?<json>" + STRING + ")";
   // Only a bare DATE_DIFF uses Calcite's special time-unit grammar. A name after a dot
   // is already parsed as an ordinary qualified function and must keep its catalog and schema.
   private static final String DATE_DIFF =
@@ -76,7 +81,15 @@ final class TrinoExpressions {
   private static final Pattern TOKEN =
       Pattern.compile(
           String.join(
-              "|", STRING, DOUBLE_QUOTED, COMMENT, POSTFIX, DECIMAL, DATE_DIFF, BINARY, ZONE_FIELD),
+              "|",
+              QUOTED_OR_COMMENT,
+              POSTFIX,
+              DECIMAL,
+              TRAILING_POINT,
+              JSON,
+              DATE_DIFF,
+              BINARY,
+              ZONE_FIELD),
           Pattern.CASE_INSENSITIVE);
   private static final SqlBinaryOperator AT_TIME_ZONE =
       new SqlBinaryOperator("AT TIME ZONE", SqlKind.OTHER, 80, true, null, null, null);
@@ -98,8 +111,13 @@ final class TrinoExpressions {
                   new DialectException(errorCode, "Invalid Unicode string escape", location, null));
       lower = text.toLowerCase(Locale.ROOT);
     }
+    if (lower.contains("cast") && (lower.contains("array") || lower.contains("map"))) {
+      text = TrinoCastTypes.normalize(text, errorCode, location);
+    }
     if (!lower.contains("zone")
         && !lower.contains("decimal")
+        && !lower.contains(".")
+        && !lower.contains("json")
         && !lower.contains("x'")
         && !lower.contains("date_diff")) {
       return parser.apply(text);
@@ -110,6 +128,8 @@ final class TrinoExpressions {
     }
     String zoneMarker = prefix + "time_zone";
     String decimalMarker = prefix + "decimal";
+    String pointMarker = prefix + "decimal_point";
+    String jsonMarker = prefix + "json";
     String dateDiffMarker = prefix + "date_diff";
     int prefixLength = prefix.length();
     Matcher tokens = TOKEN.matcher(text);
@@ -122,6 +142,10 @@ final class TrinoExpressions {
       } else if (tokens.group("decimal") != null) {
         // Let Calcite validate the number, but keep the original spelling and explicit type.
         replacement = decimalMarker + "(" + tokens.group() + ", " + tokens.group("decimal") + ")";
+      } else if (tokens.group("point") != null) {
+        replacement = pointMarker + "('" + tokens.group() + "')";
+      } else if (tokens.group("json") != null) {
+        replacement = jsonMarker + "(" + tokens.group("json") + ")";
       } else if (tokens.group("datediff") != null) {
         replacement = prefix + tokens.group("datediff");
       } else if (tokens.group("field") != null) {
@@ -156,10 +180,32 @@ final class TrinoExpressions {
 
               @Override
               public SqlNode visit(SqlCall call) {
+                if (pointMarker.equalsIgnoreCase(call.getOperator().getName())) {
+                  // Keep the numeric token so unary minus still parses as part of a Trino
+                  // literal. Calcite would otherwise unparse the zero scale as an integer.
+                  SqlCharStringLiteral text = call.operand(0);
+                  String spelling = text.getValueAs(String.class);
+                  return new SqlNumericLiteral(
+                      new BigDecimal(spelling),
+                      spelling.length() - 1,
+                      0,
+                      true,
+                      call.getParserPosition()) {
+                    @Override
+                    public String toValue() {
+                      return spelling;
+                    }
+                  };
+                }
                 if (decimalMarker.equalsIgnoreCase(call.getOperator().getName())) {
                   SqlCharStringLiteral spelling = call.operand(1);
                   return SqlLiteral.createUnknown(
                       "DECIMAL", spelling.getValueAs(String.class), call.getParserPosition());
+                }
+                if (jsonMarker.equalsIgnoreCase(call.getOperator().getName())) {
+                  SqlCharStringLiteral value = call.operand(0);
+                  return SqlLiteral.createUnknown(
+                      "JSON", value.getValueAs(String.class), call.getParserPosition());
                 }
                 if (dateDiffMarker.equalsIgnoreCase(call.getOperator().getName())) {
                   SqlNode[] operands =
