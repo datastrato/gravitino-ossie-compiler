@@ -432,6 +432,34 @@ class TestTrinoDialect {
   }
 
   @Test
+  void preservesTiesAfterTypedLiteralSortKeys() {
+    assertQueryRoundTrip("SELECT n FROM t ORDER BY n + BIGINT '0' FETCH FIRST ROW WITH TIES");
+    assertQueryRoundTrip("SELECT n FROM t ORDER BY CHAR 'a'FETCH FIRST ROW WITH TIES");
+  }
+
+  @Test
+  void quotesReservedAliasesWithoutChangingFunctionsOrExtractFields() {
+    assertQueryRoundTrip("SELECT sum(v) AS sum, count(*) AS value FROM t");
+    assertQueryRoundTrip(
+        "WITH t(date) AS (SELECT DATE '2024-03-14') "
+            + "SELECT EXTRACT(DAY FROM date) AS day FROM t");
+  }
+
+  @Test
+  void parsesNativeStringFunctionsAndEngineDefinedTypeLiterals() {
+    for (String expression :
+        List.of(
+            "trim(' abca ', 'a ')",
+            "trim(items[1], trim(chars, 'x'))",
+            "normalize(s)",
+            "normalize(s, nfkc)",
+            "normalize(trim(s, 'x'), NFD)",
+            "IPADDRESS '192.0.2.1'")) {
+      assertTrinoRoundTrip(expression);
+    }
+  }
+
+  @Test
   void parsesAndRendersExpressions() {
     SqlNode node = TrinoDialect.INSTANCE.parseExpression("SUM(amount) / COUNT(*)", "test");
     assertEquals("SUM(amount) / COUNT(*)", TrinoDialect.INSTANCE.render(node));
