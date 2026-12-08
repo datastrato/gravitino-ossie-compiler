@@ -75,6 +75,34 @@ class TestTrinoDialect {
   }
 
   @Test
+  void preservesNativeLiteralsTrimCharactersAndExtractFieldsInQueries() {
+    for (String expression :
+        List.of(
+            "DECIMAL '10' / DECIMAL '4'",
+            "DECIMAL /* declared type */ '+0012.30'",
+            "ROW(__ossie_decimal(amount), 'DECIMAL ''x''', DECIMAL '2')",
+            "X'0a FF'",
+            "TRIM('abc')",
+            "TRIM(BOTH ' ' FROM 'abc')",
+            "TRIM(LEADING 'x' FROM 'xyz')",
+            "TRIM(TRAILING 'xy' FROM 'xyz')",
+            "EXTRACT(DAY_OF_WEEK FROM DATE '2024-01-07')",
+            "EXTRACT(YEAR_OF_WEEK FROM DATE '2021-01-01')",
+            "EXTRACT(TIMEZONE_HOUR FROM TIMESTAMP '2024-01-07 12:00:00 +02:00')")) {
+      String input = "SELECT " + expression;
+      String sql = TrinoDialect.INSTANCE.renderQuery(TrinoDialect.INSTANCE.parseSource(input));
+      assertEquals(
+          reference.createStatement(input),
+          reference.createStatement(sql.substring(0, sql.length() - 1)),
+          expression);
+      assertTrinoRoundTrip(expression);
+    }
+    assertThrows(
+        DialectException.class,
+        () -> TrinoDialect.INSTANCE.parseExpression("DECIMAL 'abc'", "test"));
+  }
+
+  @Test
   void parsesAndRendersExpressions() {
     SqlNode node = TrinoDialect.INSTANCE.parseExpression("SUM(amount) / COUNT(*)", "test");
     assertEquals("SUM(amount) / COUNT(*)", TrinoDialect.INSTANCE.render(node));

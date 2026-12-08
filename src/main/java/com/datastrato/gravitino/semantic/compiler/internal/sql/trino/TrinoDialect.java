@@ -8,6 +8,9 @@ import static com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.Ca
 import com.datastrato.gravitino.semantic.compiler.internal.sql.Dialect;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteExpressions;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder;
+import com.google.common.collect.ImmutableSet;
+import java.util.Locale;
+import java.util.Set;
 import javax.annotation.Nullable;
 import org.apache.calcite.avatica.util.Casing;
 import org.apache.calcite.avatica.util.Quoting;
@@ -27,6 +30,16 @@ import org.apache.calcite.sql.validate.SqlDelegatingConformance;
 
 /** Built-in Trino expression and rendering support. */
 public final class TrinoDialect implements Dialect {
+  // Calcite treats these Trino EXTRACT fields as user-defined time-frame identifiers.
+  private static final Set<String> EXTRACT_FIELDS =
+      ImmutableSet.of(
+          "DAY_OF_MONTH",
+          "DAY_OF_WEEK",
+          "DAY_OF_YEAR",
+          "YEAR_OF_WEEK",
+          "YOW",
+          "TIMEZONE_HOUR",
+          "TIMEZONE_MINUTE");
   private static final SqlParser.Config CONFIG =
       SqlParser.config()
           .withParserFactory(SqlParserImpl.FACTORY)
@@ -77,7 +90,24 @@ public final class TrinoDialect implements Dialect {
 
         @Override
         public void unparseCall(SqlWriter writer, SqlCall call, int leftPrec, int rightPrec) {
-          if (call.getKind() == SqlKind.ROW) {
+          if (call.getKind() == SqlKind.EXTRACT
+              && call.operand(0) instanceof SqlIntervalQualifier) {
+            String field = ((SqlIntervalQualifier) call.operand(0)).timeFrameName;
+            if (field != null && EXTRACT_FIELDS.contains(field.toUpperCase(Locale.ROOT))) {
+              SqlWriter.Frame frame = writer.startFunCall("EXTRACT");
+              writer.keyword(field.toUpperCase(Locale.ROOT));
+              writer.keyword("FROM");
+              call.operand(1).unparse(writer, 0, 0);
+              writer.endFunCall(frame);
+              return;
+            }
+          }
+          if (call.getKind() == SqlKind.TRIM
+              && !call.getParserPosition().equals(call.operand(1).getParserPosition())) {
+            // Calcite assigns the call position to its implicit space. A supplied trim
+            // character, even a single space, has different semantics from default whitespace.
+            call.getOperator().unparse(writer, call, leftPrec, rightPrec);
+          } else if (call.getKind() == SqlKind.ROW) {
             SqlWriter.Frame frame = writer.startFunCall("ROW");
             for (SqlNode field : call.getOperandList()) {
               writer.sep(",");

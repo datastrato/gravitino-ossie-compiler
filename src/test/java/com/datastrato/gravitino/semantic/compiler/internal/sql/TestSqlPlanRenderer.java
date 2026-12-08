@@ -149,7 +149,10 @@ class TestSqlPlanRenderer {
     String sql =
         TrinoDialect.INSTANCE.renderQuery(new SqlPlanRenderer(TrinoDialect.INSTANCE).render(plan));
 
-    assertTrue(sql.contains("\"customers\".\"id\" AS \"_lookup_key_1\""), sql);
+    assertTrue(
+        sql.contains(
+            "THEN \"customers\".\"id\" ELSE \"KR\".\"customer_id\" END AS \"_lookup_key_1\""),
+        sql);
     assertTrue(
         sql.contains("AS \"kr_\" ON \"KR\".\"customer_id\" = \"kr_\".\"_lookup_key_1\""), sql);
     assertTrue(sql.contains("\"b_KR\".\"_LOOKUP_KEY_0\""), sql);
@@ -320,6 +323,76 @@ class TestSqlPlanRenderer {
                   List.of(new SemanticPlan.DimensionValue("region", bound("customers.region")))));
       assertEquals(filter.getPhysical().toString(), matches.getWhere().toString());
     }
+  }
+
+  @Test
+  void deduplicatesDimensionKeysAfterCoercionToTheJoinType() throws SQLException {
+    SemanticPlan plan =
+        orderCounts(
+            bound("orders.customer_id = customers.id"),
+            null,
+            List.of(new SemanticPlan.DimensionValue("region", bound("customers.region"))));
+    Map<String, String> sources =
+        Map.of(
+            "orders",
+            "SELECT CAST(9007199254740992 AS DOUBLE) AS customer_id, 5 AS amount",
+            "customers",
+            "SELECT CAST(9007199254740992 AS BIGINT) AS id, 'EAST' AS region "
+                + "UNION ALL SELECT CAST(9007199254740993 AS BIGINT), 'EAST'");
+    String sql =
+        TrinoDialect.INSTANCE.renderQuery(
+            new SqlPlanRenderer(TrinoDialect.INSTANCE, sources).render(plan));
+    try (Connection connection = DriverManager.getConnection("jdbc:calcite:");
+        Statement statement = connection.createStatement();
+        ResultSet rows = statement.executeQuery(sql.substring(0, sql.length() - 1))) {
+      assertTrue(rows.next());
+      assertEquals("EAST", rows.getString("region"));
+      assertEquals(1, rows.getInt("order_count"));
+      assertEquals(5, rows.getInt("revenue"));
+      assertFalse(rows.next());
+    }
+  }
+
+  @Test
+  void guardsACompositeEmptyAggregateWithTheGroupedBranchMarker() {
+    SemanticPlan.Branch orders =
+        new SemanticPlan.Branch(
+            "orders",
+            List.of(),
+            null,
+            null,
+            List.of(new SemanticPlan.Component("c0", bound("100 / COUNT(*)"))),
+            List.of(new SemanticPlan.DimensionValue("region", bound("orders.region"))),
+            false);
+    SemanticPlan.Branch visits =
+        new SemanticPlan.Branch(
+            "visits",
+            List.of(),
+            null,
+            null,
+            List.of(new SemanticPlan.Component("c1", bound("SUM(visits.amount)"))),
+            List.of(new SemanticPlan.DimensionValue("region", bound("visits.region"))),
+            false);
+    SemanticPlan plan =
+        new SemanticPlan(
+            List.of(orders, visits),
+            List.of("region"),
+            List.of(
+                new SemanticPlan.MetricValue("ratio", bound("c0"), "ratio"),
+                new SemanticPlan.MetricValue("visits", bound("c1"), "visits")),
+            List.of(),
+            List.of(),
+            null,
+            null,
+            List.of("region", "ratio", "visits"));
+    String sql =
+        TrinoDialect.INSTANCE.renderQuery(new SqlPlanRenderer(TrinoDialect.INSTANCE).render(plan));
+    assertTrue(
+        sql.contains(
+            "CASE WHEN \"branch_groups\".\"_present_0\" THEN "
+                + "\"branch_groups\".\"c0\" ELSE 100 / COUNT(*) END"),
+        sql);
+    new SqlParser().createStatement(sql.substring(0, sql.length() - 1));
   }
 
   @Test

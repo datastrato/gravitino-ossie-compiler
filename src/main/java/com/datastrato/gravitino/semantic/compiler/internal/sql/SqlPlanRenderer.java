@@ -27,13 +27,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import javax.annotation.Nullable;
 import org.apache.calcite.sql.JoinConditionType;
 import org.apache.calcite.sql.JoinType;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlJoin;
+import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
@@ -154,46 +154,30 @@ public final class SqlPlanRenderer {
       return from;
     }
     List<String> occupied = new ArrayList<>(keys);
+    List<String> homes = new ArrayList<>();
     for (Branch branch : branches) {
+      homes.add(branch.getHomeDataset());
       for (Component component : branch.getComponents()) {
         occupied.add(component.getName());
       }
     }
     String branchId = availableAlias("branch_id", occupied);
-    BoundRelation rows = null;
     List<SqlNode> dimensions = new ArrayList<>();
     for (String key : keys) {
       dimensions.add(identifier("branch_rows", key));
     }
-    for (int i = 0; i < branches.size(); i++) {
-      Branch branch = branches.get(i);
-      List<SqlNode> columns = new ArrayList<>();
-      for (String key : keys) {
-        columns.add(identifier(branchAlias(branch), key));
-      }
-      for (int j = 0; j < branches.size(); j++) {
-        for (Component component : branches.get(j).getComponents()) {
-          columns.add(
-              aliased(
-                  i == j
-                      ? identifier(branchAlias(branch), component.getName())
-                      : SqlLiteral.createNull(POS),
-                  component.getName()));
-        }
-      }
-      columns.add(aliased(SqlLiteral.createExactNumeric(Integer.toString(i), POS), branchId));
-      BoundRelation projected =
-          BoundRelation.of(branchSelect(branch))
-              .as(branchAlias(branch))
-              .select(columns, null, null, false);
-      rows = rows == null ? projected : rows.unionAll(projected);
-    }
-    BoundRelation combined = rows.as("branch_rows");
+    String groups = availableAlias("branch_groups", homes);
     List<SqlNode> columns = new ArrayList<>(dimensions);
+    List<SqlNode> outputs = new ArrayList<>();
+    for (String key : keys) {
+      outputs.add(identifier(groups, key));
+    }
+    List<BoundRelation> emptyBranches = new ArrayList<>();
     for (int i = 0; i < branches.size(); i++) {
       Branch branch = branches.get(i);
+      String marker = availableAlias("_present_" + i, occupied);
+      String emptyAlias = "empty_" + i;
       List<SqlNode> emptyValues = new ArrayList<>();
-      String alias = "empty_" + i;
       SqlNode belongs =
           SqlStdOperatorTable.EQUALS.createCall(
               POS,
@@ -203,37 +187,83 @@ public final class SqlPlanRenderer {
       for (Component component : branch.getComponents()) {
         String name = component.getName();
         SqlNode aggregate = component.getAggregate().getPhysical();
-        SqlNode existing =
-            SqlStdOperatorTable.ANY_VALUE.createCall(POS, identifier("branch_rows", name));
-        // A single SUM/MIN/MAX/AVG over no input is NULL. COUNT is zero. For a
-        // composite expression or a native aggregate, let the target engine evaluate it.
-        SqlNode empty;
-        String function = simpleFunctionName(aggregate);
-        if ("SUM".equals(function)
-            || "MIN".equals(function)
-            || "MAX".equals(function)
-            || "AVG".equals(function)) {
-          columns.add(aliased(existing, name));
-          continue;
-        } else if ("COUNT".equals(function)) {
-          empty = SqlLiteral.createExactNumeric("0", POS);
-        } else {
-          emptyValues.add(aliased(aggregate, name));
-          empty = SqlStdOperatorTable.ANY_VALUE.createCall(POS, identifier(alias, name));
-        }
         SqlNode value =
-            SqlCase.createSwitched(
-                POS, null, SqlNodeList.of(present), SqlNodeList.of(existing), empty);
+            SqlStdOperatorTable.ANY_VALUE.createCall(POS, identifier("branch_rows", name));
+        SqlNode output = identifier(groups, name);
+        switch (simpleFunctionName(aggregate)) {
+          case "SUM":
+          case "MIN":
+          case "MAX":
+          case "AVG":
+            break; // The NULL from the other branches is the empty-input result.
+          case "COUNT":
+            value = conditional(present, value, SqlLiteral.createExactNumeric("0", POS));
+            break;
+          default:
+            // Keep the scalar part (e.g. 100 / COUNT(*)) under the conditional. An
+            // uncorrelated subquery in its ELSE branch can still be evaluated eagerly.
+            emptyValues.add(
+                aliased(conditional(identifier(groups, marker), output, aggregate), name));
+            output = identifier(emptyAlias, name);
+        }
         columns.add(aliased(value, name));
+        outputs.add(output);
       }
       if (!emptyValues.isEmpty()) {
-        BoundRelation empty =
+        columns.add(aliased(present, marker));
+        SqlNode empty =
             source(branch.getHomeDataset())
-                .select(emptyValues, SqlLiteral.createBoolean(false, POS), null, false);
-        combined = combined.join(empty.as(alias), JoinType.CROSS, null);
+                .select(
+                    emptyValues,
+                    SqlLiteral.createBoolean(false, POS),
+                    Collections.emptyList(),
+                    false)
+                .sql();
+        emptyBranches.add(lateral(empty).as(emptyAlias));
       }
     }
-    return combined.select(columns, null, dimensions, false).as(KEYS_QUERY).sql();
+    BoundRelation grouped =
+        branchRows(branches, keys, branchId).select(columns, null, dimensions, false);
+    if (emptyBranches.isEmpty()) {
+      return grouped.as(KEYS_QUERY).sql();
+    }
+    grouped = grouped.as(groups);
+    for (BoundRelation empty : emptyBranches) {
+      grouped = grouped.join(empty, JoinType.CROSS, null);
+    }
+    return grouped.select(outputs, null, null, false).as(KEYS_QUERY).sql();
+  }
+
+  private BoundRelation branchRows(List<Branch> branches, List<String> keys, String branchId) {
+    BoundRelation rows = null;
+    for (int i = 0; i < branches.size(); i++) {
+      Branch branch = branches.get(i);
+      String alias = branchAlias(branch);
+      List<SqlNode> columns = new ArrayList<>();
+      for (String key : keys) {
+        columns.add(identifier(alias, key));
+      }
+      for (int j = 0; j < branches.size(); j++) {
+        for (Component component : branches.get(j).getComponents()) {
+          String name = component.getName();
+          columns.add(aliased(i == j ? identifier(alias, name) : SqlLiteral.createNull(POS), name));
+        }
+      }
+      columns.add(aliased(SqlLiteral.createExactNumeric(Integer.toString(i), POS), branchId));
+      BoundRelation projected =
+          BoundRelation.of(branchSelect(branch)).as(alias).select(columns, null, null, false);
+      rows = rows == null ? projected : rows.unionAll(projected);
+    }
+    return rows.as("branch_rows");
+  }
+
+  private static SqlNode conditional(SqlNode test, SqlNode whenTrue, SqlNode whenFalse) {
+    return SqlCase.createSwitched(
+        POS, null, SqlNodeList.of(test), SqlNodeList.of(whenTrue), whenFalse);
+  }
+
+  private static BoundRelation lateral(SqlNode query) {
+    return BoundRelation.of(SqlStdOperatorTable.LATERAL.createCall(POS, query));
   }
 
   private SqlNode branchSelect(Branch branch) {
@@ -486,40 +516,47 @@ public final class SqlPlanRenderer {
       lookup = lookup.join(source(next), JoinType.LEFT, next.getCondition().getPhysical());
     }
     List<SqlNode> projected = new ArrayList<>();
-    Map<String, String> aliases = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-    Set<String> rightKeys = new LinkedHashSet<>();
-    homeColumns(first.getCondition().getPhysical(), target, rightKeys);
-    int nextKey = 0;
-    for (String key : rightKeys) {
-      String alias;
-      do {
-        alias = "_lookup_key_" + nextKey++;
-      } while (branch.getGroupBy().stream().anyMatch(alias::equalsIgnoreCase));
-      aliases.put(key, alias);
-      projected.add(aliased(identifier(target, key), alias));
-    }
-    for (DimensionValue dim : plan.getDimensions()) {
-      SqlIdentifier value = (SqlIdentifier) dim.getExpression().getPhysical();
-      projected.add(aliased(value, dim.getOutput()));
-      outerFields.put(value.names, identifier(keyRelationAlias, dim.getOutput()));
-    }
-    projected.addAll(predicateColumns);
+    // DISTINCT must use the equality's common type. For example, adjacent BIGINT keys can
+    // compare equal to the same DOUBLE fact key. The unreachable CASE arm supplies that
+    // type without executing a second fact scan or grouping individual facts.
     SqlNode condition =
         first
             .getCondition()
             .getPhysical()
             .accept(
                 new SqlShuttle() {
+                  private int nextKey;
+
                   @Override
-                  public SqlNode visit(SqlIdentifier field) {
-                    if (field.names.size() == 2 && target.equals(field.names.get(0))) {
-                      return identifier(keyRelationAlias, aliases.get(field.names.get(1)));
+                  public SqlNode visit(SqlCall call) {
+                    if (call.getKind() != SqlKind.EQUALS) {
+                      return super.visit(call);
                     }
-                    return field;
+                    SqlIdentifier left = call.operand(0);
+                    SqlIdentifier right = call.operand(1);
+                    boolean targetOnRight = target.equals(right.names.get(0));
+                    SqlIdentifier factKey = targetOnRight ? left : right;
+                    SqlIdentifier dimensionKey = targetOnRight ? right : left;
+                    String key;
+                    do {
+                      key = "_lookup_key_" + nextKey++;
+                    } while (branch.getGroupBy().stream().anyMatch(key::equalsIgnoreCase));
+                    projected.add(
+                        aliased(
+                            conditional(SqlLiteral.createBoolean(true, POS), dimensionKey, factKey),
+                            key));
+                    return SqlStdOperatorTable.EQUALS.createCall(
+                        POS, factKey, identifier(keyRelationAlias, key));
                   }
                 });
+    for (DimensionValue dim : plan.getDimensions()) {
+      SqlIdentifier value = (SqlIdentifier) dim.getExpression().getPhysical();
+      projected.add(aliased(value, dim.getOutput()));
+      outerFields.put(value.names, identifier(keyRelationAlias, dim.getOutput()));
+    }
+    projected.addAll(predicateColumns);
     return home.join(
-        lookup.select(projected, null, null, true).as(keyRelationAlias),
+        lateral(lookup.select(projected, null, null, true).sql()).as(keyRelationAlias),
         "INNER".equals(first.getJoinType()) ? JoinType.INNER : JoinType.LEFT,
         condition);
   }
