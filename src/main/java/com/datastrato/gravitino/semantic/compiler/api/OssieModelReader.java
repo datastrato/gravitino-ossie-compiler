@@ -4,6 +4,7 @@
 package com.datastrato.gravitino.semantic.compiler.api;
 
 import com.datastrato.gravitino.semantic.compiler.internal.CompilerFailure;
+import com.datastrato.gravitino.semantic.compiler.internal.binding.Identifiers;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -98,7 +99,7 @@ final class OssieModelReader {
                   dataset);
             }
             String columns = side + "_columns";
-            resolveKey(rel.path(columns), path + "." + columns, true, dataset, names);
+            resolveColumns(rel.path(columns), path + "." + columns, true, dataset, names);
           }
           if (rel.has("description")) {
             throw invalid(path + ".description", "unsupported property");
@@ -165,7 +166,7 @@ final class OssieModelReader {
           false,
           (node, at) -> {
             String name = member(node, at, isField);
-            String normalized = normalizeIdentifier(name);
+            String normalized = Identifiers.normalize(name);
             if (!memberNames.add(normalized)) {
               String qualifiedName = datasetName + "." + name;
               throw new CompilerFailure(
@@ -180,13 +181,6 @@ final class OssieModelReader {
           });
     }
     return fieldNames;
-  }
-
-  private static String normalizeIdentifier(String name) {
-    if (name.length() >= 2 && name.startsWith("\"") && name.endsWith("\"")) {
-      return name.substring(1, name.length() - 1).replace("\"\"", "\"");
-    }
-    return name.toUpperCase(Locale.ROOT);
   }
 
   private static String member(JsonNode member, String path, boolean field) {
@@ -281,11 +275,25 @@ final class OssieModelReader {
 
   private static void resolveKey(
       JsonNode key, String path, boolean nonempty, String dataset, Map<String, String> names) {
+    resolveColumns(key, path, nonempty, dataset, names);
+    Set<String> seen = new LinkedHashSet<>();
+    for (int i = 0; i < key.size(); i++) {
+      String declared = key.get(i).textValue();
+      if (!seen.add(declared)) {
+        String member = dataset + "." + declared;
+        throw new CompilerFailure(
+            "E_INVALID_MODEL", "Repeated key field " + member, path + "[" + i + "]", member);
+      }
+    }
+  }
+
+  private static void resolveColumns(
+      JsonNode key, String path, boolean nonempty, String dataset, Map<String, String> names) {
     array(key, path, nonempty, OssieModelReader::string);
     ArrayNode columns = (ArrayNode) key;
     for (int i = 0; i < columns.size(); i++) {
       String name = columns.get(i).textValue();
-      String declared = names.get(normalizeIdentifier(name));
+      String declared = names.get(Identifiers.normalize(name));
       if (declared == null) {
         String member = dataset + "." + name;
         throw new CompilerFailure(
