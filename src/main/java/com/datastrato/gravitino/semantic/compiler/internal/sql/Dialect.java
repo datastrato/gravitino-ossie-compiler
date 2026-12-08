@@ -3,10 +3,10 @@
  */
 package com.datastrato.gravitino.semantic.compiler.internal.sql;
 
-import java.util.Locale;
 import javax.annotation.Nullable;
 import org.apache.calcite.avatica.util.Casing;
 import org.apache.calcite.sql.SqlIdentifier;
+import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.parser.SqlParseException;
 import org.apache.calcite.sql.parser.SqlParser;
@@ -46,21 +46,27 @@ public interface Dialect {
    * @return table identifier or derived query tree
    */
   default SqlNode parseSource(String source) {
-    SqlIdentifier table = OssieSource.parseIdentifier(source);
+    String trimmed = source.trim();
+    SqlIdentifier table = OssieSource.parseIdentifier(trimmed);
     if (table != null) {
+      if (!trimmed.equals(source)) {
+        throw new DialectException(
+            "E_INVALID_MODEL", "Invalid table identifier: " + source, "source", null);
+      }
       return table;
-    }
-    String text = source.trim();
-    String lower = text.toLowerCase(Locale.ROOT);
-    boolean query = lower.matches("(?s)^(select|with|values)\\b.*") || text.startsWith("(");
-    if (!query) {
-      throw new DialectException(
-          "E_INVALID_MODEL", "Invalid table identifier: " + source, "source", null);
     }
     SqlParser.Config config =
         SqlParser.config().withUnquotedCasing(Casing.UNCHANGED).withQuotedCasing(Casing.UNCHANGED);
     try {
-      return SqlParser.create(text, config).parseQuery();
+      SqlNode statement = SqlParser.create(source, config).parseStmt();
+      if (!statement.isA(SqlKind.QUERY)) {
+        throw new DialectException(
+            "E_INVALID_MODEL",
+            "Expected a dataset query, found " + statement.getKind(),
+            "source",
+            null);
+      }
+      return statement;
     } catch (SqlParseException ex) {
       throw new DialectException(
           "E_INVALID_MODEL", "Invalid dataset source: " + ex.getMessage(), "source", null);

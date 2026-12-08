@@ -84,7 +84,41 @@ class TestDialectRegistry {
       DialectException error = assertThrows(DialectException.class, () -> dialect.parseSource(bad));
       assertEquals("E_INVALID_MODEL", error.getCode(), bad);
     }
+  }
+
+  @Test
+  void rejectsPaddingAroundTableNamesThatLookLikeQueries() {
+    Dialect dialect = new StubDialect("test");
+    SqlIdentifier table = (SqlIdentifier) dialect.parseSource("select-1");
+    assertEquals(List.of("select-1"), table.names);
+    for (String padded : List.of(" select-1", "select-1 ", " select-1 ")) {
+      DialectException error =
+          assertThrows(DialectException.class, () -> dialect.parseSource(padded));
+      assertEquals("E_INVALID_MODEL", error.getCode(), padded);
+      assertEquals("source", error.getLocation(), padded);
+    }
     assertEquals(SqlKind.SELECT, dialect.parseSource("  SELECT 1  ").getKind());
+  }
+
+  @Test
+  void parsesInlineSourcesByQueryKind() {
+    Dialect dialect = new StubDialect("test");
+    for (String comment : List.of("/* daily snapshot */ ", "-- daily snapshot\n")) {
+      SqlNode query = dialect.parseSource(comment + "SELECT * FROM orders");
+      assertEquals(SqlKind.SELECT, query.getKind(), comment);
+    }
+    assertEquals(SqlKind.EXPLICIT_TABLE, dialect.parseSource("TABLE orders").getKind());
+  }
+
+  @Test
+  void rejectsACommentedDeleteAsADatasetSource() {
+    Dialect dialect = new StubDialect("test");
+    DialectException error =
+        assertThrows(
+            DialectException.class,
+            () -> dialect.parseSource("/* daily snapshot */ DELETE FROM orders"));
+    assertEquals("E_INVALID_MODEL", error.getCode());
+    assertEquals("source", error.getLocation());
   }
 
   @Test

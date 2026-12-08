@@ -3,6 +3,7 @@
  */
 package com.datastrato.gravitino.semantic.compiler.internal.ir;
 
+import com.google.common.base.Preconditions;
 import java.util.Collections;
 import java.util.List;
 import javax.annotation.Nullable;
@@ -60,14 +61,19 @@ public final class BoundRelation {
   }
 
   /**
-   * Joins rows on a bound predicate, or cross joins when no predicate is supplied.
+   * Joins rows using the specified join type.
    *
    * @param right joined relation
-   * @param type join type
-   * @param condition join predicate for a non-cross join
+   * @param type use {@link JoinType#CROSS} for a Cartesian product
+   * @param condition bound join predicate, or {@code null} for a cross join
    * @return joined relation
+   * @throws IllegalArgumentException if a cross join has a predicate or another join lacks one
    */
   public BoundRelation join(BoundRelation right, JoinType type, @Nullable SqlNode condition) {
+    boolean crossJoin = type == JoinType.CROSS;
+    Preconditions.checkArgument(
+        crossJoin == (condition == null),
+        "CROSS joins must omit the join condition and other joins require one");
     return of(
         new SqlJoin(
             POS,
@@ -75,7 +81,7 @@ public final class BoundRelation {
             SqlLiteral.createBoolean(false, POS),
             type.symbol(POS),
             right.input,
-            (condition == null ? JoinConditionType.NONE : JoinConditionType.ON).symbol(POS),
+            (crossJoin ? JoinConditionType.NONE : JoinConditionType.ON).symbol(POS),
             condition));
   }
 
