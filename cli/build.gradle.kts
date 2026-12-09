@@ -79,6 +79,7 @@ fun apacheTerms(words: String): String =
   words.replace(Regex("APPENDIX: How to apply the Apache License to your work\\..*?limitations under the License\\."), "").trim()
 
 // Checks the license files of the binary distribution against what it bundles:
+// - LICENSE.bin holds the Apache License 2.0 terms that cover the Apache-licensed artifacts.
 // - LICENSE.bin lists exactly the bundled third-party artifacts.
 // - A bundled LICENSE that is not the plain Apache License 2.0 ships verbatim in licenses/, so
 //   terms such as those of derivative works are not dropped.
@@ -101,6 +102,9 @@ val checkBinaryLicense by tasks.registering {
     val shippedLicenses = binaryLicenses.asFile.listFiles()!!.sortedBy { it.name }
     val shippedLicenseWords = shippedLicenses.map { licenseWords(it.readText()) }
     val noticeWords = licenseWords(binaryNotice.asFile.readText())
+    if (!licenseWords(binaryLicense.asFile.readText()).contains(apache)) {
+      problems += "cli/LICENSE.bin does not contain the Apache License 2.0 terms of the root LICENSE"
+    }
 
     val bundled = sortedSetOf<String>()
     for (artifact in runtime.get().incoming.artifacts.artifacts) {
