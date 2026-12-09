@@ -1,6 +1,7 @@
 # Copyright 2026 Datastrato Inc.
-description: Unsupported dialect.
+description: Spark remains unsupported when native Trino aggregate filters are disabled.
 fixture: expressions
+nativeAggregateFilter: false
 dialects:
 - spark
 covers:

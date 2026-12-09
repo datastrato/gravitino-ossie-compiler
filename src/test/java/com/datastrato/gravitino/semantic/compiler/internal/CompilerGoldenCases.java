@@ -24,7 +24,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /** Reads a golden case without deriving expected outcomes from the compiler. */
-final class CompilerGoldenCases {
+public final class CompilerGoldenCases {
   static final ObjectMapper JSON = strict(new ObjectMapper());
   static final ObjectMapper YAML = strict(new ObjectMapper(new YAMLFactory()));
 
@@ -35,6 +35,11 @@ final class CompilerGoldenCases {
   }
 
   private CompilerGoldenCases() {}
+
+  /** Reads one complete JSON document before checking its semantic query fields. */
+  public static SemanticQuery readQuery(Path file) throws IOException {
+    return SemanticQuery.fromJson(JSON.readValue(file.toFile(), JsonNode.class));
+  }
 
   static List<Case> load(Path root, String caseSelection, String dialectSelection)
       throws IOException {
@@ -109,7 +114,7 @@ final class CompilerGoldenCases {
     }
 
     SemanticQuery query() throws IOException {
-      return SemanticQuery.fromJson(JSON.readTree(dir.resolve("query.json").toFile()));
+      return readQuery(dir.resolve("query.json"));
     }
   }
 }
