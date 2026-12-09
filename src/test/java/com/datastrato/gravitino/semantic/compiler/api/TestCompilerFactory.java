@@ -3,6 +3,7 @@
  */
 package com.datastrato.gravitino.semantic.compiler.api;
 
+import com.datastrato.gravitino.semantic.compiler.internal.CompilerGoldenCases;
 import com.datastrato.gravitino.semantic.compiler.internal.planning.PathFinder;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.Dialect;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.RestrictedTrinoDialect;
@@ -21,16 +22,23 @@ public final class TestCompilerFactory {
 
   /** Compiles a fixture with the test dialect and an optional path-search budget. */
   public static void main(String[] args) throws IOException {
-    ObjectMapper mapper = new ObjectMapper();
+    new ObjectMapper().writeValue(System.out, compileFixture(args));
+  }
+
+  private static Result<?> compileFixture(String[] args) throws IOException {
     Result<OssieModel> model = OssieModel.parse(Files.readString(Path.of(args[0])));
-    SemanticQuery query = mapper.readValue(Path.of(args[1]).toFile(), SemanticQuery.class);
-    Result<?> result = model;
-    if (model.isSuccess()) {
-      int pathBudget = args.length > 2 ? Integer.parseInt(args[2]) : PathFinder.DEFAULT_BUDGET;
-      result =
-          create(pathBudget, new RestrictedTrinoDialect())
-              .compile(model.getValue(), query, "trino");
+    if (!model.isSuccess()) {
+      return model;
     }
-    mapper.writeValue(System.out, result);
+    SemanticQuery query;
+    try {
+      query = CompilerGoldenCases.readQuery(Path.of(args[1]));
+    } catch (IllegalArgumentException e) {
+      return Result.failure(
+          new Diagnostic("E_INVALID_QUERY", e.getMessage(), "query", null), model.getMetadata());
+    }
+    int pathBudget = args.length > 2 ? Integer.parseInt(args[2]) : PathFinder.DEFAULT_BUDGET;
+    return create(pathBudget, new RestrictedTrinoDialect())
+        .compile(model.getValue(), query, "trino");
   }
 }

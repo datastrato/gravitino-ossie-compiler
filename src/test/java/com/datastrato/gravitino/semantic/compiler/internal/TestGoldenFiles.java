@@ -84,6 +84,18 @@ class TestGoldenFiles {
   }
 
   @Test
+  void malformedQueryDocumentsCannotMatchSemanticErrors() throws Exception {
+    Path query = directory.resolve("query.json");
+    for (String invalid :
+        Arrays.asList("", "{", "{\"filter\":\"FALSE\",\"filter\":null}", "{\"filter\":null} {}")) {
+      write(query, invalid);
+      assertThrows(IOException.class, () -> CompilerGoldenCases.readQuery(query), invalid);
+    }
+    write(query, "{\"filter\":null}");
+    assertThrows(IllegalArgumentException.class, () -> CompilerGoldenCases.readQuery(query));
+  }
+
+  @Test
   void updateReplacesOnlyTheRequestedFile() throws Exception {
     Path first = directory.resolve("first/trino/expected.sql");
     Path second = directory.resolve("second/trino/expected.sql");

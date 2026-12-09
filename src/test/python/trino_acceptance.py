@@ -365,7 +365,7 @@ def run_java_fixture(cli, main_class, *args):
     return json.loads(subprocess.check_output(["java", "-cp", classpath, main_class, *args]))
 
 
-def restricted_sql(cli, folder, model, path_budget=None):
+def restricted_sql(cli, folder, model, path_budget=None, *, dialect="trino"):
     args = [model, folder / "query.json"]
     if path_budget is not None:
         args.append(str(path_budget))
@@ -381,7 +381,7 @@ def restricted_sql(cli, folder, model, path_budget=None):
         return None
     assert result["success"] is True, result["diagnostics"]
     sql = result["value"]["sql"]
-    assert sql.encode("utf-8") == (expected / "trino.sql").read_bytes(), folder.name
+    assert sql.encode("utf-8") == (expected / f"{dialect}.sql").read_bytes(), folder.name
     return sql
 
 
@@ -405,13 +405,14 @@ def run_cases(endpoint, cli):
         path_budget = manifest.get("pathBudget")
         sql = None
         for dialect in manifest["dialects"]:
-            if manifest.get("nativeAggregateFilter") is False:
-                sql = restricted_sql(cli, folder, model, path_budget)
+            is_trino = dialect.lower() == "trino"
+            if is_trino and manifest.get("nativeAggregateFilter") is False:
+                sql = restricted_sql(cli, folder, model, path_budget, dialect=dialect)
                 continue
             options = ["--path-search-limit", str(path_budget)] if path_budget is not None else []
             compiled = check_cli_case(cli, folder, model, dialect, options)
             cli_cases += 1
-            if dialect == "trino":
+            if is_trino:
                 sql = compiled
         if sql is None:
             continue
