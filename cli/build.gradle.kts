@@ -41,9 +41,11 @@ val executableJar = tasks.named<ShadowJar>("shadowJar") {
   manifest.attributes["Main-Class"] = "com.datastrato.gravitino.cli.SemanticCompilerMain"
   mergeServiceFiles()
   // Dependencies' own LICENSE and NOTICE files would overwrite one another at the same path, so the
-  // jar carries the combined LICENSE.bin and NOTICE.bin instead.
+  // jar carries the combined LICENSE.bin and NOTICE.bin instead. DEPENDENCIES would keep one
+  // dependency's list, which names artifacts the jar does not bundle.
   exclude("META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.EC")
   exclude("META-INF/LICENSE", "META-INF/LICENSE.txt", "META-INF/NOTICE", "META-INF/NOTICE.txt")
+  exclude("META-INF/DEPENDENCIES")
   into("META-INF") {
     from(binaryLicense) { rename { "LICENSE" } }
     from(binaryNotice) { rename { "NOTICE" } }
@@ -78,13 +80,25 @@ fun licenseWords(text: String): String =
 fun apacheTerms(words: String): String =
   words.replace(Regex("APPENDIX: How to apply the Apache License to your work\\..*?limitations under the License\\."), "").trim()
 
+// License files that dependencies keep at paths of their own. The jar carries them unchanged.
+val knownDependencyLicenseFiles =
+  mapOf(
+    "com.fasterxml.jackson.core:jackson-core" to
+      setOf(
+        "META-INF/FastDoubleParser-LICENSE",
+        "META-INF/FastDoubleParser-NOTICE",
+        "META-INF/thirdparty-LICENSE"))
+
 // Checks the license files of the binary distribution against what it bundles:
 // - LICENSE.bin holds the Apache License 2.0 terms that cover the Apache-licensed artifacts.
 // - LICENSE.bin lists exactly the bundled third-party artifacts.
+// - The licenses/ files that LICENSE.bin names are exactly the files in licenses/.
 // - A bundled LICENSE that is not the plain Apache License 2.0 ships verbatim in licenses/, so
 //   terms such as those of derivative works are not dropped.
 // - Each bundled NOTICE appears in NOTICE.bin.
-// - The finished jar and distribution carry LICENSE.bin, NOTICE.bin and licenses/.
+// - Any other license or notice file in a dependency is listed in knownDependencyLicenseFiles.
+// - The finished jar and distribution carry LICENSE.bin, NOTICE.bin and every licenses/ file, and
+//   the jar carries the known dependency license files unchanged.
 val checkBinaryLicense by tasks.registering {
   description = "Checks the CLI's LICENSE, NOTICE and licenses/ against the artifacts it bundles."
   group = "verification"
@@ -100,6 +114,11 @@ val checkBinaryLicense by tasks.registering {
     val problems = mutableListOf<String>()
     val apache = apacheTerms(licenseWords(rootProject.file("LICENSE").readText()))
     val shippedLicenses = binaryLicenses.asFile.listFiles()!!.sortedBy { it.name }
+    val shippedNames = shippedLicenses.map { it.name }.toSortedSet()
+    val referencedNames =
+      Regex("""(?<![\w./])licenses/([\w.-]+)""").findAll(binaryLicense.asFile.readText()).map { it.groupValues[1] }.toSortedSet()
+    (referencedNames - shippedNames).forEach { problems += "cli/LICENSE.bin names licenses/$it, which is not in cli/licenses/" }
+    (shippedNames - referencedNames).forEach { problems += "cli/licenses/$it is not named in cli/LICENSE.bin" }
     val shippedLicenseWords = shippedLicenses.map { licenseWords(it.readText()) }
     val noticeWords = licenseWords(binaryNotice.asFile.readText())
     if (!licenseWords(binaryLicense.asFile.readText()).contains(apache)) {
@@ -107,6 +126,8 @@ val checkBinaryLicense by tasks.registering {
     }
 
     val bundled = sortedSetOf<String>()
+    val keptDependencyFiles = linkedMapOf<String, ByteArray>()
+    val licenseLike = Regex("(?i)license|notice|copying")
     for (artifact in runtime.get().incoming.artifacts.artifacts) {
       val id = artifact.id.componentIdentifier as? ModuleComponentIdentifier ?: continue
       val coordinate = "${id.group}:${id.module}:${id.version}"
@@ -116,7 +137,16 @@ val checkBinaryLicense by tasks.registering {
           val name = entry.name
           val isLicense = name == "META-INF/LICENSE" || name == "META-INF/LICENSE.txt"
           val isNotice = name == "META-INF/NOTICE" || name == "META-INF/NOTICE.txt"
-          if (!isLicense && !isNotice) continue
+          if (!isLicense && !isNotice) {
+            val fileName = name.substringAfterLast('/')
+            if (name.endsWith(".class") || fileName.isEmpty() || !licenseLike.containsMatchIn(fileName)) continue
+            if (name in knownDependencyLicenseFiles["${id.group}:${id.module}"].orEmpty()) {
+              keptDependencyFiles[name] = jar.getInputStream(entry).readBytes()
+            } else {
+              problems += "$coordinate: $name is a license or notice file the check does not cover"
+            }
+            continue
+          }
           val words = licenseWords(jar.getInputStream(entry).readBytes().toString(Charsets.UTF_8))
           if (isLicense && apacheTerms(words) != apache && shippedLicenseWords.none { it.contains(words) }) {
             problems += "$coordinate: $name is not the plain Apache License 2.0; ship it verbatim in cli/licenses/"
@@ -139,21 +169,26 @@ val checkBinaryLicense by tasks.registering {
     (bundled - listed).forEach { problems += "$it: bundled but not listed in cli/LICENSE.bin" }
     (listed - bundled).forEach { problems += "$it: listed in cli/LICENSE.bin but no longer bundled" }
 
-    // The finished artifacts must carry the same files.
+    // The finished artifacts must carry the same files, including every licenses/ file that
+    // LICENSE.bin names. A named file missing from cli/licenses/ is missing from both.
     val expected = linkedMapOf("LICENSE" to binaryLicense.asFile, "NOTICE" to binaryNotice.asFile)
-    shippedLicenses.forEach { expected["licenses/${it.name}"] = it }
+    (referencedNames + shippedNames).forEach { expected["licenses/$it"] = binaryLicenses.asFile.resolve(it) }
+    fun matches(actual: ByteArray?, source: File) = actual != null && source.isFile && actual.contentEquals(source.readBytes())
     ZipFile(executableJar.get().archiveFile.get().asFile).use { jar ->
+      fun read(path: String) = jar.getEntry(path)?.let { jar.getInputStream(it).readBytes() }
       for ((path, source) in expected) {
-        val entry = jar.getEntry("META-INF/$path")
-        if (entry == null || !jar.getInputStream(entry).readBytes().contentEquals(source.readBytes())) {
+        if (!matches(read("META-INF/$path"), source)) {
           problems += "CLI jar: META-INF/$path does not match cli/${source.relativeTo(projectDir)}"
         }
+      }
+      for ((path, bytes) in keptDependencyFiles) {
+        if (read(path)?.contentEquals(bytes) != true) problems += "CLI jar: $path is not the dependency's copy"
       }
     }
     val distribution = installDist.get().destinationDir
     for ((path, source) in expected) {
       val file = distribution.resolve(path)
-      if (!file.isFile || !file.readBytes().contentEquals(source.readBytes())) {
+      if (!matches(if (file.isFile) file.readBytes() else null, source)) {
         problems += "CLI distribution: $path does not match cli/${source.relativeTo(projectDir)}"
       }
     }
