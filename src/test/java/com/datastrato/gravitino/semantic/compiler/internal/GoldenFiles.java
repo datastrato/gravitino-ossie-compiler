@@ -4,6 +4,7 @@
 package com.datastrato.gravitino.semantic.compiler.internal;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import com.fasterxml.jackson.core.JsonParser;
@@ -16,7 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 
-/** Compares compiler outputs with reviewed files, or explicitly replaces selected baselines. */
+/** Compares compiler outputs with reviewed files, or explicitly updates selected baselines. */
 final class GoldenFiles {
   private static final ObjectMapper JSON =
       new ObjectMapper()
@@ -62,6 +63,17 @@ final class GoldenFiles {
       write(actualFile, output);
       assertArrayEquals(
           expected, output, "Golden mismatch: " + expectedFile + "; actual output: " + actualFile);
+    }
+  }
+
+  void checkAbsent(Path relativePath) throws IOException {
+    Path expectedFile = expectedRoot.resolve(relativePath);
+    if (update) {
+      Files.deleteIfExists(expectedFile);
+    } else {
+      assertFalse(
+          Files.exists(expectedFile),
+          () -> "Unexpected snapshot for failed operation: " + expectedFile);
     }
   }
 

@@ -34,8 +34,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 class TestCompilerGoldens {
-  private final Path root = Paths.get(System.getProperty("semantic.compiler.golden.root"));
-  private final Path actual = Paths.get(System.getProperty("semantic.compiler.golden.actual"));
+  private final Path root =
+      Paths.get(System.getProperty("semantic.compiler.golden.root", "src/test/resources/golden"));
+  private final Path actual =
+      Paths.get(System.getProperty("semantic.compiler.golden.actual", "build/golden-actual"));
   private final GoldenFiles goldens =
       new GoldenFiles(root, actual, Boolean.getBoolean("semantic.compiler.golden.update"));
 
@@ -55,21 +57,19 @@ class TestCompilerGoldens {
                                 c.id() + "/" + c.dialect + "/" + op, () -> check(c, op))));
   }
 
+  private static SemanticQueryCompiler compilerFor(Case c) {
+    return TestCompilerFactory.create(
+        c.manifest.path("pathBudget").asInt(PathFinder.DEFAULT_BUDGET),
+        c.manifest.path("nativeAggregateFilter").asBoolean(true)
+            ? TrinoDialect.INSTANCE
+            : new RestrictedTrinoDialect());
+  }
+
   private void check(Case c, String op) throws Exception {
     Result<OssieModel> loaded = OssieModel.parse(Files.readString(c.model));
-    SemanticQueryCompiler compiler =
-        TestCompilerFactory.create(
-            c.manifest.path("pathBudget").asInt(PathFinder.DEFAULT_BUDGET),
-            c.manifest.path("nativeAggregateFilter").asBoolean(true)
-                ? TrinoDialect.INSTANCE
-                : new RestrictedTrinoDialect());
     JsonNode expected = c.errors.get(op);
     String name = op.equals("compile") ? c.dialect + ".sql" : "plan.json";
-    Path snapshot = c.dir.resolve("expected").resolve(name);
-    if (expected != null) {
-      assertFalse(
-          Files.exists(snapshot), () -> "Unexpected snapshot for " + op + " error: " + snapshot);
-    }
+    Path snapshot = root.relativize(c.dir.resolve("expected").resolve(name));
     Result<?> result;
     if (loaded.isSuccess()) {
       SemanticQuery query;
@@ -86,8 +86,10 @@ class TestCompilerGoldens {
                 || error.getMessage().startsWith(prefix + ".")
                 || error.getMessage().startsWith(prefix + "["),
             error::getMessage);
+        goldens.checkAbsent(snapshot);
         return;
       }
+      SemanticQueryCompiler compiler = compilerFor(c);
       result =
           op.equals("compile")
               ? compiler.compile(loaded.getValue(), query, c.dialect)
@@ -103,6 +105,7 @@ class TestCompilerGoldens {
       if (expected.hasNonNull("location")) {
         assertEquals(expected.get("location").asText(), diagnostic.getLocation());
       }
+      goldens.checkAbsent(snapshot);
       return;
     }
     assertTrue(result.isSuccess(), () -> result.getDiagnostics().get(0).getMessage());
@@ -111,7 +114,8 @@ class TestCompilerGoldens {
       String otherId = c.manifest.get("sameSqlAs").asText();
       Case other = CompilerGoldenCases.load(root, otherId, c.dialect).get(0);
       OssieModel otherModel = TestModels.load(Files.readString(other.model));
-      Result<CompiledQuery> otherSql = compiler.compile(otherModel, other.query(), other.dialect);
+      Result<CompiledQuery> otherSql =
+          compilerFor(other).compile(otherModel, other.query(), other.dialect);
       assertTrue(otherSql.isSuccess(), () -> otherSql.getDiagnostics().get(0).getMessage());
       assertEquals(
           otherSql.getValue().getSql(),
@@ -124,7 +128,7 @@ class TestCompilerGoldens {
             : CompilerGoldenCases.JSON
                 .writerWithDefaultPrettyPrinter()
                 .writeValueAsString(result.getValue());
-    goldens.check(root.relativize(snapshot), content);
+    goldens.check(snapshot, content);
   }
 
   @Test

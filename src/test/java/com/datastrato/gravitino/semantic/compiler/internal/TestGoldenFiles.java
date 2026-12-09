@@ -97,6 +97,24 @@ class TestGoldenFiles {
   }
 
   @Test
+  void updatingAnExpectedErrorRemovesOnlyItsSnapshot() throws Exception {
+    Path sql = Paths.get("trino.sql");
+    Path plan = directory.resolve("plan.json");
+    write(directory.resolve(sql), "SELECT 1;");
+    write(plan, "{}");
+    GoldenFiles compare = new GoldenFiles(directory, directory.resolve("actual"), false);
+    GoldenFiles update = new GoldenFiles(directory, directory.resolve("actual"), true);
+
+    assertThrows(AssertionError.class, () -> compare.checkAbsent(sql));
+    assertEquals("SELECT 1;", read(directory.resolve(sql)));
+    update.checkAbsent(sql);
+    assertFalse(Files.exists(directory.resolve(sql)));
+    update.checkAbsent(sql);
+    compare.checkAbsent(sql);
+    assertEquals("{}", read(plan));
+  }
+
+  @Test
   void selectionsAreExactAndRequireAModel() throws Exception {
     Path dir = directory.resolve("cases/first");
     Files.createDirectories(dir);
