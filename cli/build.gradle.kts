@@ -92,7 +92,7 @@ val knownDependencyLicenseFiles =
 // Checks the license files of the binary distribution against what it bundles:
 // - LICENSE.bin holds the Apache License 2.0 terms that cover the Apache-licensed artifacts.
 // - LICENSE.bin lists exactly the bundled third-party artifacts.
-// - The licenses/ files that LICENSE.bin names are exactly the files in licenses/.
+// - The licenses/ files that LICENSE.bin names are exactly the files in licenses/, none blank.
 // - A bundled LICENSE that is not the plain Apache License 2.0 ships verbatim in licenses/, so
 //   terms such as those of derivative works are not dropped.
 // - Each bundled NOTICE appears in NOTICE.bin.
@@ -119,6 +119,7 @@ val checkBinaryLicense by tasks.registering {
       Regex("""(?<![\w./])licenses/([\w.-]+)""").findAll(binaryLicense.asFile.readText()).map { it.groupValues[1] }.toSortedSet()
     (referencedNames - shippedNames).forEach { problems += "cli/LICENSE.bin names licenses/$it, which is not in cli/licenses/" }
     (shippedNames - referencedNames).forEach { problems += "cli/licenses/$it is not named in cli/LICENSE.bin" }
+    shippedLicenses.filter { it.readText().isBlank() }.forEach { problems += "cli/licenses/${it.name} is blank" }
     val shippedLicenseWords = shippedLicenses.map { licenseWords(it.readText()) }
     val noticeWords = licenseWords(binaryNotice.asFile.readText())
     if (!licenseWords(binaryLicense.asFile.readText()).contains(apache)) {

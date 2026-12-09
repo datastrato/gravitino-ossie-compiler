@@ -268,8 +268,9 @@ The `SemanticQuery` constructor takes the [query fields](#query-json) in table o
   above. Check `isSuccess()` first. On success `getValue()` is non-null and `getDiagnostics()` is
   empty. On failure `getValue()` is null and each diagnostic has a code, a message, and a location
   and member when available.
-- A `Result`'s `getMetadata()` reports the compiler version and the model's declared Ossie version,
-  on success and on failure.
+- A `Result`'s `getMetadata()` always reports the compiler version. It reports the model's declared
+  Ossie version when the version can be read from the model, and null otherwise, such as for
+  malformed YAML or JSON or a model without `version`.
 - A model snapshot and a compiler are immutable and can be shared across threads. Reuse a
   snapshot to share its index.
 - The compiler performs no file or network I/O and does not run SQL. Calls are synchronous and
