@@ -1,0 +1,5 @@
+# Copyright 2026 Datastrato Inc.
+description: Reject a model-declared aggregate in a row filter.
+fixture: sales
+dialects: [trino]
+covers: [function-binding]

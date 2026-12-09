@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: Honor a zero path-search budget when compiling with the restricted dialect.
+fixture: retail
+dialects: [trino]
+covers: [path-budget]
+nativeAggregateFilter: false
+pathBudget: 0

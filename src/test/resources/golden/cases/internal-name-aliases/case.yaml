@@ -1,0 +1,5 @@
+# Copyright 2026 Datastrato Inc.
+description: Dimension aliases overlap internal branch and measure names when fact branches merge.
+fixture: retail
+dialects: [trino]
+covers: [output-names, combine, empty-input]

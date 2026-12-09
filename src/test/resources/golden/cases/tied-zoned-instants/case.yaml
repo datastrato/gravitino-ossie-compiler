@@ -1,0 +1,4 @@
+# Copyright 2026 Datastrato Inc.
+description: Unpaginated sorting may return equal instants in different time zones in either order.
+dialects: [trino]
+covers: [order]

@@ -1,0 +1,14 @@
+{
+  "dimensions": [
+    "facts.mixed",
+    "facts.\"MiXeD\""
+  ],
+  "filter": "facts.details.active",
+  "order_by": [
+    {
+      "output": "\"MiXeD\"",
+      "direction": "DESC"
+    }
+  ],
+  "limit": 2
+}

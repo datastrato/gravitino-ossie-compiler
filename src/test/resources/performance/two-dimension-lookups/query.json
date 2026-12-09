@@ -1,0 +1,10 @@
+{
+  "metrics": [
+    "store_sales.total"
+  ],
+  "dimensions": [
+    "item.i_category",
+    "customer.c_current_addr_sk"
+  ],
+  "filter": "store_sales.ss_ticket_number < 1000"
+}

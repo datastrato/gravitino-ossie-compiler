@@ -1,0 +1,8 @@
+# Copyright 2026 Datastrato Inc.
+scans:
+  store_sales: 1
+equijoinCount: 2
+compareRows: true
+joinKeys:
+- [ss_customer_sk, c_customer_sk]
+- [c_current_addr_sk, ca_address_sk]

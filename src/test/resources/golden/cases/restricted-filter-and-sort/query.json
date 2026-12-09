@@ -1,0 +1,5 @@
+{
+  "dimensions": ["facts.category"],
+  "metrics": ["facts.positive"],
+  "order_by": [{"output": "category", "direction": "ASC", "nulls": "LAST"}]
+}

@@ -1,0 +1,40 @@
+{
+  "model" : "stores_ambiguous_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "DIMENSION_LOOKUP",
+            "inputs" : [ {
+              "type" : "JOIN",
+              "inputs" : [ {
+                "type" : "DATASET",
+                "inputs" : [ ],
+                "dataset" : "store_returns"
+              } ],
+              "relationship" : "store_returns_to_return_date",
+              "joinType" : "LEFT",
+              "toDataset" : "date_dim",
+              "path" : [ "store_returns_to_return_date" ],
+              "dimensions" : [ "year" ]
+            } ],
+            "relationship" : "store_returns_to_return_date",
+            "keys" : [ "date_dim.date_id" ],
+            "groupingFields" : [ "date_dim.year" ]
+          } ],
+          "components" : [ "c0" ],
+          "groupBy" : [ "year" ]
+        } ],
+        "homeDataset" : "store_returns"
+      } ],
+      "metric" : "store_returns.total_returns",
+      "expression" : "SUM(return_amount)"
+    } ],
+    "columns" : [ "year", "total_returns" ]
+  }
+}

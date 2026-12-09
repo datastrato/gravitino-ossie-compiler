@@ -1,0 +1,8 @@
+# Copyright 2026 Datastrato Inc.
+description: A filter selecting the ship date reads the ship-date table instance.
+fixture: date-roles
+dialects:
+- trino
+covers:
+- using
+- join

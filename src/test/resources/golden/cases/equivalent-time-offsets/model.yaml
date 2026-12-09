@@ -1,0 +1,13 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: clock_offsets
+datasets:
+- name: events
+  source: >-
+    SELECT * FROM (VALUES (TIME '10:00:00.000000000123 +00:00'),
+                         (TIME '12:00:00.000000000123 +02:00'),
+                         (TIME '01:00:00.000000000123 +02:00')) AS v(clock)
+  fields:
+  - name: clock
+    expression:
+      dialects: [{dialect: TRINO, expression: source.clock}]

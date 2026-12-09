@@ -1,0 +1,40 @@
+{
+  "model" : "sales_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "DIMENSION_LOOKUP",
+            "inputs" : [ {
+              "type" : "JOIN",
+              "inputs" : [ {
+                "type" : "DATASET",
+                "inputs" : [ ],
+                "dataset" : "orders"
+              } ],
+              "relationship" : "orders_to_regions",
+              "joinType" : "LEFT",
+              "toDataset" : "regions",
+              "path" : [ "orders_to_regions" ],
+              "dimensions" : [ "region_name" ]
+            } ],
+            "relationship" : "orders_to_regions",
+            "keys" : [ "regions.region_id" ],
+            "groupingFields" : [ "regions.region_name" ]
+          } ],
+          "components" : [ "c0" ],
+          "groupBy" : [ "region_name" ]
+        } ],
+        "homeDataset" : "orders"
+      } ],
+      "metric" : "total_revenue",
+      "expression" : "SUM(orders.amount)"
+    } ],
+    "columns" : [ "region_name", "total_revenue" ]
+  }
+}

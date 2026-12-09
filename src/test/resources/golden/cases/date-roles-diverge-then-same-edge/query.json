@@ -1,0 +1,23 @@
+{
+  "dimensions": [
+    {
+      "field": "calendar_period.year_label",
+      "alias": "order_year",
+      "using": [
+        "orders_order_date",
+        "date_to_period"
+      ]
+    },
+    {
+      "field": "calendar_period.year_label",
+      "alias": "ship_year",
+      "using": [
+        "orders_ship_date",
+        "date_to_period"
+      ]
+    }
+  ],
+  "metrics": [
+    "orders.revenue"
+  ]
+}

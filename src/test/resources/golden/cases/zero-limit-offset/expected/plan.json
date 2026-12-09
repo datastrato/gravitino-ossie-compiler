@@ -1,0 +1,31 @@
+{
+  "model" : "sales_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "LIMIT",
+      "inputs" : [ {
+        "type" : "METRIC",
+        "inputs" : [ {
+          "type" : "BRANCH",
+          "inputs" : [ {
+            "type" : "AGGREGATE",
+            "inputs" : [ {
+              "type" : "DATASET",
+              "inputs" : [ ],
+              "dataset" : "orders"
+            } ],
+            "components" : [ "c0" ],
+            "groupBy" : [ ]
+          } ],
+          "homeDataset" : "orders"
+        } ],
+        "metric" : "total_revenue",
+        "expression" : "SUM(orders.amount)"
+      } ],
+      "limit" : 0,
+      "offset" : 5
+    } ],
+    "columns" : [ "total_revenue" ]
+  }
+}

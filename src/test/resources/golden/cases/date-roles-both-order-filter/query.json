@@ -1,0 +1,25 @@
+{
+  "dimensions": [
+    {
+      "field": "date_dim.month",
+      "alias": "order_month",
+      "using": [
+        "orders_order_date"
+      ]
+    },
+    {
+      "field": "date_dim.month",
+      "alias": "ship_month",
+      "using": [
+        "orders_ship_date"
+      ]
+    }
+  ],
+  "metrics": [
+    "orders.revenue"
+  ],
+  "filter": "date_dim.month = 'Feb'",
+  "filter_using": [
+    "orders_order_date"
+  ]
+}

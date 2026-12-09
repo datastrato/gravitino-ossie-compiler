@@ -1,0 +1,21 @@
+{
+  "model" : "readings",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "BRANCH",
+      "inputs" : [ {
+        "type" : "AGGREGATE",
+        "inputs" : [ {
+          "type" : "DATASET",
+          "inputs" : [ ],
+          "dataset" : "samples"
+        } ],
+        "components" : [ ],
+        "groupBy" : [ "single_value", "double_value" ]
+      } ],
+      "homeDataset" : "samples"
+    } ],
+    "columns" : [ "single_value", "double_value" ]
+  }
+}

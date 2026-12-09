@@ -1,0 +1,4 @@
+# Copyright 2026 Datastrato Inc.
+description: The model reader preserves an unquoted date-shaped SQL expression.
+dialects: [trino]
+covers: [dimensions-only]

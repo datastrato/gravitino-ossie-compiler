@@ -32,16 +32,15 @@ class TestTrinoDialect {
 
   @Test
   void preservesTheTrinoSyntaxTreeForEachNativeExpression() {
-    for (String text :
-        List.of(
-            "ARRAY[1, 2]",
-            "ROW(1, 'a')",
-            "TRY_CAST('bad' AS INTEGER)",
-            "TIMESTAMP '2024-01-01 23:30:00 America/New_York' AT TIME ZONE 'UTC'",
-            "SUM(amount) FILTER (WHERE amount > 0)",
-            "any_match(orders.amounts, x -> x > 0)")) {
-      assertTrinoRoundTrip(text);
-    }
+    TrinoExpressionRoundTrips.verify(reference);
+  }
+
+  @Test
+  void normalizesFormattingNewlinesWithoutChangingLiteralOrIdentifierBytes() {
+    String tokens = "'a\r\nb' AS \"x\r\ny\" /* keep\r\nthis */";
+    assertEquals(
+        "SELECT\n" + tokens + "\nFROM t",
+        TrinoSyntax.formatLineEndings("SELECT\r\n" + tokens + "\r\nFROM t"));
   }
 
   @Test

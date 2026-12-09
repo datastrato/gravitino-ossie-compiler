@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: A dimension reachable through two relationship paths is rejected as ambiguous.
+fixture: sales
+dialects:
+- trino
+covers:
+- paths

@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: A dimension expression is rejected unless the query enables the extension.
+fixture: sales
+dialects:
+- trino
+covers:
+- analytical-extensions

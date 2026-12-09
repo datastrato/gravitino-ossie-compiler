@@ -1,0 +1,19 @@
+{
+  "dimensions": [
+    "customers.region"
+  ],
+  "metrics": [
+    {
+      "metric": "orders.total_revenue",
+      "alias": "revenue"
+    }
+  ],
+  "filter": "orders.amount >= 100",
+  "order_by": [
+    {
+      "output": "revenue",
+      "direction": "DESC"
+    }
+  ],
+  "limit": 1
+}

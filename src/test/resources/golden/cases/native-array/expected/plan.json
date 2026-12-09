@@ -1,0 +1,21 @@
+{
+  "model" : "expression_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "BRANCH",
+      "inputs" : [ {
+        "type" : "AGGREGATE",
+        "inputs" : [ {
+          "type" : "DATASET",
+          "inputs" : [ ],
+          "dataset" : "orders"
+        } ],
+        "components" : [ ],
+        "groupBy" : [ "value_array" ]
+      } ],
+      "homeDataset" : "orders"
+    } ],
+    "columns" : [ "value_array" ]
+  }
+}

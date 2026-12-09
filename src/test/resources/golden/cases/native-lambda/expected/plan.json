@@ -1,0 +1,25 @@
+{
+  "model" : "expression_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "BRANCH",
+      "inputs" : [ {
+        "type" : "AGGREGATE",
+        "inputs" : [ {
+          "type" : "FILTER",
+          "inputs" : [ {
+            "type" : "DATASET",
+            "inputs" : [ ],
+            "dataset" : "orders"
+          } ],
+          "predicate" : "any_match(orders.amounts, x -> x > 0)"
+        } ],
+        "components" : [ ],
+        "groupBy" : [ "amount" ]
+      } ],
+      "homeDataset" : "orders"
+    } ],
+    "columns" : [ "amount" ]
+  }
+}

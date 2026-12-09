@@ -1,0 +1,10 @@
+{
+  "dimensions": [
+    {
+      "field": "orders.order_status"
+    },
+    {
+      "field": "customers.name"
+    }
+  ]
+}

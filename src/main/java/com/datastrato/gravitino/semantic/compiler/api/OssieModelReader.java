@@ -40,10 +40,14 @@ final class OssieModelReader {
 
   private OssieModelReader() {}
 
+  static JsonNode readDocument(String input) {
+    return read(YAML, input, "$", "E_INVALID_INPUT");
+  }
+
   static Result<OssieModel> parse(String input) {
     String version = null;
     try {
-      JsonNode root = read(YAML, input, "$", "E_INVALID_INPUT");
+      JsonNode root = readDocument(input);
       version = root.path("version").textValue();
       return Result.success(model(root), new CompilationMetadata(version));
     } catch (CompilerFailure failure) {

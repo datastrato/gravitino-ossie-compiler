@@ -1,0 +1,8 @@
+{
+  "dimensions": [
+    "date_dim.year"
+  ],
+  "metrics": [
+    "store_sales.total_sales"
+  ]
+}

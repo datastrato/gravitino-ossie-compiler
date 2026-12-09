@@ -1,0 +1,8 @@
+{
+  "compile": {
+    "code": "E_PARTIAL_DIMENSION_REACHABILITY"
+  },
+  "explain": {
+    "code": "E_PARTIAL_DIMENSION_REACHABILITY"
+  }
+}

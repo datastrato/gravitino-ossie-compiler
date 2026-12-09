@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: A scalar subquery is rejected during filter parsing.
+fixture: ossie-retail
+dialects: [trino]
+covers: [native-expressions]
+parseErrors:
+  filter: E_INVALID_QUERY

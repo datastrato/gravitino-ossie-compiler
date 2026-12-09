@@ -1,0 +1,11 @@
+# Copyright 2026 Datastrato Inc.
+description: Filter false without dimension.
+fixture: ossie-retail
+dialects:
+- trino
+covers:
+- paths
+- filter
+upstream:
+  id: a14_filter_false_without_dimension
+  commit: 3719487ff2744b207d0cc9bed66f5406f410dc3d

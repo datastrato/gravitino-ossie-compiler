@@ -1,0 +1,4 @@
+# Copyright 2026 Datastrato Inc.
+description: Aggregate the values passed from a table function to a SQL/JSON path variable in descending numeric order.
+dialects: [trino]
+covers: [native-expressions, source, model-binding]

@@ -1,0 +1,4 @@
+# Copyright 2026 Datastrato Inc.
+description: Positive and negative floating-point zero form one group for REAL and DOUBLE.
+dialects: [trino]
+covers: [dimensions-only]

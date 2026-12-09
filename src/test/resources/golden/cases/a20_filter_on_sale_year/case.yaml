@@ -1,0 +1,11 @@
+# Copyright 2026 Datastrato Inc.
+description: Filter on sale year.
+fixture: ossie-stores
+dialects:
+- trino
+covers:
+- paths
+- filter
+upstream:
+  id: a20_filter_on_sale_year
+  commit: 3719487ff2744b207d0cc9bed66f5406f410dc3d

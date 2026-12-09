@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: Metric used as field.
+fixture: expressions
+dialects:
+- trino
+covers:
+- model-binding

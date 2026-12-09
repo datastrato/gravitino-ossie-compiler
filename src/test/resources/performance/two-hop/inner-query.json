@@ -1,0 +1,5 @@
+{
+  "metrics": ["store_sales.total"],
+  "dimensions": ["customer_address.ca_state"],
+  "inner_join": ["customer_to_customer_address"]
+}

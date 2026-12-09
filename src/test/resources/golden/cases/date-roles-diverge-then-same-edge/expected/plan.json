@@ -1,0 +1,68 @@
+{
+  "model" : "date_roles",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "DIMENSION_LOOKUP",
+            "inputs" : [ {
+              "type" : "DIMENSION_LOOKUP",
+              "inputs" : [ {
+                "type" : "JOIN",
+                "inputs" : [ {
+                  "type" : "JOIN",
+                  "inputs" : [ {
+                    "type" : "JOIN",
+                    "inputs" : [ {
+                      "type" : "JOIN",
+                      "inputs" : [ {
+                        "type" : "DATASET",
+                        "inputs" : [ ],
+                        "dataset" : "orders"
+                      } ],
+                      "relationship" : "orders_order_date",
+                      "joinType" : "LEFT",
+                      "toDataset" : "date_dim",
+                      "path" : [ "orders_order_date" ]
+                    } ],
+                    "relationship" : "date_to_period",
+                    "joinType" : "LEFT",
+                    "toDataset" : "calendar_period",
+                    "path" : [ "orders_order_date", "date_to_period" ],
+                    "dimensions" : [ "order_year" ]
+                  } ],
+                  "relationship" : "orders_ship_date",
+                  "joinType" : "LEFT",
+                  "toDataset" : "date_dim",
+                  "path" : [ "orders_ship_date" ]
+                } ],
+                "relationship" : "date_to_period",
+                "joinType" : "LEFT",
+                "toDataset" : "calendar_period",
+                "path" : [ "orders_ship_date", "date_to_period" ],
+                "dimensions" : [ "ship_year" ]
+              } ],
+              "relationship" : "orders_order_date",
+              "keys" : [ "date_dim.day_key" ],
+              "groupingFields" : [ "calendar_period.year_label" ]
+            } ],
+            "relationship" : "orders_ship_date",
+            "keys" : [ "date_dim.day_key" ],
+            "groupingFields" : [ "calendar_period.year_label" ]
+          } ],
+          "components" : [ "c0" ],
+          "groupBy" : [ "order_year", "ship_year" ]
+        } ],
+        "homeDataset" : "orders"
+      } ],
+      "metric" : "orders.revenue",
+      "expression" : "SUM(amount)"
+    } ],
+    "columns" : [ "order_year", "ship_year", "revenue" ]
+  }
+}

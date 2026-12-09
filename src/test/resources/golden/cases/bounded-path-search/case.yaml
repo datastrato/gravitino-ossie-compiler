@@ -1,0 +1,8 @@
+# Copyright 2026 Datastrato Inc.
+description: Bounded path search.
+fixture: retail
+dialects:
+- trino
+covers:
+- path-budget
+pathBudget: 0

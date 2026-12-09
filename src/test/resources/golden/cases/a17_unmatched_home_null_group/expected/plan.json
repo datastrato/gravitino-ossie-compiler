@@ -1,0 +1,40 @@
+{
+  "model" : "stores_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "DIMENSION_LOOKUP",
+            "inputs" : [ {
+              "type" : "JOIN",
+              "inputs" : [ {
+                "type" : "DATASET",
+                "inputs" : [ ],
+                "dataset" : "store_sales"
+              } ],
+              "relationship" : "store_sales_to_customers",
+              "joinType" : "LEFT",
+              "toDataset" : "customers",
+              "path" : [ "store_sales_to_customers" ],
+              "dimensions" : [ "region" ]
+            } ],
+            "relationship" : "store_sales_to_customers",
+            "keys" : [ "customers.customer_id" ],
+            "groupingFields" : [ "customers.region" ]
+          } ],
+          "components" : [ "c0" ],
+          "groupBy" : [ "region" ]
+        } ],
+        "homeDataset" : "store_sales"
+      } ],
+      "metric" : "store_sales.total_sales",
+      "expression" : "SUM(sales_amount)"
+    } ],
+    "columns" : [ "region", "total_sales" ]
+  }
+}

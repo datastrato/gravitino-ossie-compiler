@@ -1,0 +1,4 @@
+region,total_revenue,total_returns
+EAST,350,25
+WEST,300,\N
+NORTH,\N,10

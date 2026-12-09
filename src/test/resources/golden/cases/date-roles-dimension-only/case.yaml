@@ -1,0 +1,8 @@
+# Copyright 2026 Datastrato Inc.
+description: An anchor-only query keeps its two date roles distinct.
+fixture: date-roles
+dialects:
+- trino
+covers:
+- using
+- join

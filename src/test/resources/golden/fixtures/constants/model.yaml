@@ -1,0 +1,18 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: constants
+datasets:
+  - name: buckets
+    source: SELECT bucket FROM (VALUES (1), (1), (7)) AS v(bucket)
+    fields:
+      - name: bucket
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: source.bucket
+metrics:
+  - name: constant_count
+    expression:
+      dialects:
+        - dialect: TRINO
+          expression: 40 + 2

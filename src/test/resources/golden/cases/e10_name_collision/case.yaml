@@ -1,0 +1,10 @@
+# Copyright 2026 Datastrato Inc.
+description: Name collision.
+fixture: ossie-retail
+dialects:
+- trino
+covers:
+- selection
+upstream:
+  id: e10_name_collision
+  commit: 3719487ff2744b207d0cc9bed66f5406f410dc3d

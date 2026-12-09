@@ -1,0 +1,5 @@
+# Copyright 2026 Datastrato Inc.
+description: Resolve mixed-case keys and named sources, then explain the model formula, filter and offset.
+fixture: key-field-binding
+dialects: [trino]
+covers: [model-binding, source, filter, pagination]

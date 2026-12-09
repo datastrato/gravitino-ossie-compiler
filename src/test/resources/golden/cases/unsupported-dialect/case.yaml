@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: Unsupported dialect.
+fixture: expressions
+dialects:
+- spark
+covers:
+- production-dialect

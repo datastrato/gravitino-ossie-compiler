@@ -1,0 +1,21 @@
+{
+  "model" : "retail_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "BRANCH",
+      "inputs" : [ {
+        "type" : "AGGREGATE",
+        "inputs" : [ {
+          "type" : "DATASET",
+          "inputs" : [ ],
+          "dataset" : "customers"
+        } ],
+        "components" : [ ],
+        "groupBy" : [ "region" ]
+      } ],
+      "homeDataset" : "customers"
+    } ],
+    "columns" : [ "region" ]
+  }
+}

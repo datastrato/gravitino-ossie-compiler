@@ -1,0 +1,5 @@
+# Copyright 2026 Datastrato Inc.
+description: Rewrite filtered SUM and ascending NULLS LAST for a restricted Trino dialect.
+dialects: [trino]
+nativeAggregateFilter: false
+covers: [dialect-rewrites, order]

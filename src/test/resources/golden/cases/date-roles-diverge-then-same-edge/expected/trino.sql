@@ -1,0 +1,10 @@
+SELECT "b_orders"."order_year", "b_orders"."ship_year", "c0" AS "revenue"
+FROM (SELECT "kr"."order_year" AS "order_year", "kr_"."ship_year" AS "ship_year", SUM("orders"."amount") AS "c0"
+        FROM "sales"."date_roles"."orders" AS "orders"
+            LEFT JOIN LATERAL (SELECT DISTINCT CASE WHEN TRUE THEN "date_dim"."day_key" ELSE "orders"."order_date_key" END AS "_lookup_key_0", "calendar_period"."year_label" AS "order_year"
+                FROM "sales"."date_roles"."date_dim" AS "date_dim"
+                    LEFT JOIN "sales"."date_roles"."calendar_period" AS "calendar_period" ON "date_dim"."period_key" = "calendar_period"."period_key") AS "kr" ON "orders"."order_date_key" = "kr"."_lookup_key_0"
+            LEFT JOIN LATERAL (SELECT DISTINCT CASE WHEN TRUE THEN "j1"."day_key" ELSE "orders"."ship_date_key" END AS "_lookup_key_0", "j2"."year_label" AS "ship_year"
+                FROM "sales"."date_roles"."date_dim" AS "j1"
+                    LEFT JOIN "sales"."date_roles"."calendar_period" AS "j2" ON "j1"."period_key" = "j2"."period_key") AS "kr_" ON "orders"."ship_date_key" = "kr_"."_lookup_key_0"
+        GROUP BY "kr"."order_year", "kr_"."ship_year") AS "b_orders";

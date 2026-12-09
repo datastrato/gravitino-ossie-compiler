@@ -1,0 +1,27 @@
+{
+  "model" : "clock_offsets",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "SORT",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "DATASET",
+            "inputs" : [ ],
+            "dataset" : "events"
+          } ],
+          "components" : [ ],
+          "groupBy" : [ "clock" ]
+        } ],
+        "homeDataset" : "events"
+      } ],
+      "keys" : [ {
+        "output" : "clock"
+      } ]
+    } ],
+    "columns" : [ "clock" ]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "dimensions": [
+    {
+      "field": "orders.order_month"
+    }
+  ],
+  "metrics": [
+    {
+      "metric": "total_revenue"
+    },
+    {
+      "metric": "returned_amount"
+    }
+  ]
+}

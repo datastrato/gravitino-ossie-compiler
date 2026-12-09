@@ -1,0 +1,24 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: clock_history
+datasets:
+- name: events
+  source: >-
+    SELECT instant,
+      MAP(ARRAY['clock'], ARRAY[ARRAY[CAST(ROW(instant) AS ROW(seen TIMESTAMP(3) WITH TIME ZONE))]]) AS history,
+      MAP(ARRAY[at_timezone(TIMESTAMP '2024-11-03 08:30:00.000 UTC', 'America/Los_Angeles'),
+                at_timezone(TIMESTAMP '2024-11-03 09:30:00.000 UTC', 'America/Los_Angeles')],
+          ARRAY['early', 'late']) AS labels
+    FROM (SELECT at_timezone(utc_time, 'America/Los_Angeles') AS instant
+          FROM (VALUES (TIMESTAMP '2024-11-03 08:30:00.000 UTC'),
+                       (TIMESTAMP '2024-11-03 09:30:00.000 UTC')) AS readings(utc_time)) AS events
+  fields:
+  - name: instant
+    expression:
+      dialects: [{dialect: TRINO, expression: source.instant}]
+  - name: history
+    expression:
+      dialects: [{dialect: TRINO, expression: source.history}]
+  - name: labels
+    expression:
+      dialects: [{dialect: TRINO, expression: source.labels}]

@@ -1,0 +1,120 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0
+name: decision_support
+datasets:
+- name: store_sales
+  source: tpcds.sf1.store_sales
+  fields:
+  - name: ss_customer_sk
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.ss_customer_sk
+  - name: ss_item_sk
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.ss_item_sk
+  - name: ss_ticket_number
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.ss_ticket_number
+  - name: ss_net_paid
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.ss_net_paid
+  metrics:
+  - name: total
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: SUM(ss_net_paid)
+- name: store_returns
+  source: tpcds.sf1.store_returns
+  fields:
+  - name: sr_item_sk
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.sr_item_sk
+  - name: sr_return_amt
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.sr_return_amt
+  metrics:
+  - name: total
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: SUM(sr_return_amt)
+- name: item
+  source: tpcds.sf1.item
+  fields:
+  - name: i_item_sk
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.i_item_sk
+  - name: i_category
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.i_category
+- name: customer
+  source: tpcds.sf1.customer
+  fields:
+  - name: c_customer_sk
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.c_customer_sk
+  - name: c_current_addr_sk
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.c_current_addr_sk
+- name: customer_address
+  source: tpcds.sf1.customer_address
+  fields:
+  - name: ca_address_sk
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.ca_address_sk
+  - name: ca_state
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.ca_state
+relationships:
+- name: store_sales_to_item
+  from: store_sales
+  to: item
+  from_columns:
+  - ss_item_sk
+  to_columns:
+  - i_item_sk
+- name: store_returns_to_item
+  from: store_returns
+  to: item
+  from_columns:
+  - sr_item_sk
+  to_columns:
+  - i_item_sk
+- name: store_sales_to_customer
+  from: store_sales
+  to: customer
+  from_columns:
+  - ss_customer_sk
+  to_columns:
+  - c_customer_sk
+- name: customer_to_customer_address
+  from: customer
+  to: customer_address
+  from_columns:
+  - c_current_addr_sk
+  to_columns:
+  - ca_address_sk

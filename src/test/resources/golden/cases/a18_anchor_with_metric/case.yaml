@@ -1,0 +1,10 @@
+# Copyright 2026 Datastrato Inc.
+description: Anchor with metric.
+fixture: ossie-stores
+dialects:
+- trino
+covers:
+- dimensions-only
+upstream:
+  id: a18_anchor_with_metric
+  commit: 3719487ff2744b207d0cc9bed66f5406f410dc3d

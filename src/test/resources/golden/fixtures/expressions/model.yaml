@@ -1,0 +1,84 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: expression_model
+datasets:
+- name: orders
+  source: SELECT * FROM (VALUES (1, 8, ARRAY[-1, 2])) AS v(amount, x, amounts)
+  fields:
+  - name: x
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.x
+  - name: amount
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.amount
+  - name: value_array
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: ARRAY[amount, x]
+  - name: row_value
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: ROW(1, 'a')
+  - name: invalid_cast
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: TRY_CAST('invalid' AS INTEGER)
+  - name: local_date
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: CAST(TIMESTAMP '2024-01-01 23:30:00 America/New_York' AT TIME ZONE 'UTC' AS DATE)
+  - name: amounts
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.amounts
+  - name: reference_text
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: "'orders.amount'"
+  metrics:
+  - name: filtered
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: SUM(amount) FILTER (WHERE amount > 0)
+  - name: windowed
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: SUM(amount) OVER ()
+  - name: portable
+    expression:
+      sql: SUM(amount)
+  - name: duplicate
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: SUM(amount)
+      - dialect: TRINO
+        expression: SUM(amount)
+  - name: array_filtered
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: ARRAY_AGG(amount) FILTER (WHERE amount > 0)
+metrics:
+- name: broken
+  expression:
+    dialects:
+    - dialect: TRINO
+      expression: SUM(orders.filtered)
+- name: unknown_kind
+  expression:
+    dialects:
+    - dialect: TRINO
+      expression: unknown_aggregate(orders.amount)

@@ -1,0 +1,26 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: keyword_field_map
+datasets:
+- name: orders
+  source: sales.default.keyword_map
+  fields:
+  - name: from
+    expression:
+      dialects: [{dialect: TRINO, expression: source.quantity}]
+  - name: tags
+    expression:
+      dialects: [{dialect: TRINO, expression: source.tags}]
+  - name: parts
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: >-
+          CAST(MAP(ARRAY[ARRAY['a, b'], ARRAY['a', 'b']], ARRAY[11, 22]) AS MAP(ARRAY(VARCHAR), INTEGER))
+  - name: amount
+    expression:
+      dialects: [{dialect: TRINO, expression: source.amount}]
+  metrics:
+  - name: total
+    expression:
+      dialects: [{dialect: TRINO, expression: 'SUM(amount)'}]

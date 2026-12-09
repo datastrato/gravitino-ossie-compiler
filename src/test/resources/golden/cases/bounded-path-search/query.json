@@ -1,0 +1,8 @@
+{
+  "metrics": [
+    "orders.total_revenue"
+  ],
+  "dimensions": [
+    "customers.region"
+  ]
+}

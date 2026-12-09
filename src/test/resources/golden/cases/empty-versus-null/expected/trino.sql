@@ -1,0 +1,21 @@
+SELECT "keys"."region", "c0" AS "total_revenue", "c1" AS "nullable_count"
+FROM (SELECT "branch_groups"."region", "branch_groups"."c0", "empty_1"."c1"
+        FROM (SELECT "branch_rows"."region", ANY_VALUE("branch_rows"."c0") AS "c0", ANY_VALUE("branch_rows"."c1") AS "c1", MAX("branch_rows"."branch_id" = 1) AS "_present_1"
+                FROM (SELECT "b_orders"."region", "b_orders"."c0" AS "c0", NULL AS "c1", 0 AS "branch_id"
+                            FROM (SELECT "kr"."region" AS "region", SUM("orders"."amount") AS "c0"
+                                    FROM "sales"."mart"."orders" AS "orders"
+                                        LEFT JOIN LATERAL (SELECT DISTINCT CASE WHEN TRUE THEN "customers"."customer_id" ELSE "orders"."o_custkey" END AS "_lookup_key_0", "customers"."region" AS "region"
+                                            FROM "sales"."mart"."customers" AS "customers") AS "kr" ON "orders"."o_custkey" = "kr"."_lookup_key_0"
+                                    GROUP BY "kr"."region") AS "b_orders"
+                            UNION ALL
+                            SELECT "b_returns"."region", NULL AS "c0", "b_returns"."c1" AS "c1", 1 AS "branch_id"
+                            FROM (SELECT "kr"."region" AS "region", NULLIF(COUNT(*), 1) AS "c1"
+                                    FROM "sales"."mart"."returns" AS "returns"
+                                        LEFT JOIN LATERAL (SELECT DISTINCT CASE WHEN TRUE THEN "customers"."customer_id" ELSE "returns"."customer_id" END AS "_lookup_key_0", "customers"."region" AS "region"
+                                            FROM "sales"."mart"."customers" AS "customers") AS "kr" ON "returns"."customer_id" = "kr"."_lookup_key_0"
+                                    GROUP BY "kr"."region") AS "b_returns") AS "branch_rows"
+                GROUP BY "branch_rows"."region") AS "branch_groups"
+            CROSS JOIN LATERAL (SELECT CASE WHEN "branch_groups"."_present_1" THEN "branch_groups"."c1" ELSE NULLIF(COUNT(*), 1) END AS "c1"
+                FROM "sales"."mart"."returns" AS "returns"
+                WHERE FALSE
+                GROUP BY ()) AS "empty_1") AS "keys";

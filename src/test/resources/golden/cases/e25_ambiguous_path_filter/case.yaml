@@ -1,0 +1,11 @@
+# Copyright 2026 Datastrato Inc.
+description: Ambiguous path filter.
+fixture: ossie-stores_ambiguous
+dialects:
+- trino
+covers:
+- paths
+- filter
+upstream:
+  id: e25_ambiguous_path_filter
+  commit: 3719487ff2744b207d0cc9bed66f5406f410dc3d

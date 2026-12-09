@@ -1,0 +1,11 @@
+# Copyright 2026 Datastrato Inc.
+description: Filter on dimension.
+fixture: ossie-retail
+dialects:
+- trino
+covers:
+- paths
+- filter
+upstream:
+  id: a04_filter_on_dimension
+  commit: 3719487ff2744b207d0cc9bed66f5406f410dc3d

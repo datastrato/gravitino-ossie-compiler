@@ -1,0 +1,10 @@
+# Copyright 2026 Datastrato Inc.
+description: Partial dimension reachability.
+fixture: ossie-retail
+dialects:
+- trino
+covers:
+- paths
+upstream:
+  id: e16_partial_dimension_reachability
+  commit: 3719487ff2744b207d0cc9bed66f5406f410dc3d

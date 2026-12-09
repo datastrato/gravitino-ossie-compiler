@@ -1,0 +1,4 @@
+region,total_revenue,total_returns,visit_count
+EAST,350,25,0
+WEST,300,\N,1
+NORTH,\N,10,2

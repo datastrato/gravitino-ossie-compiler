@@ -1,0 +1,7 @@
+{
+  "metrics": [
+    "facts.dates",
+    "facts.samples"
+  ],
+  "filter": "IF(facts.active, facts.parsed IS NOT NULL AND facts.sample IS NOT NULL, true)"
+}

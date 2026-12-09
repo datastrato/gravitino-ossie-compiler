@@ -1,0 +1,15 @@
+{
+  "dimensions": [
+    {
+      "field": "customers.name"
+    }
+  ],
+  "metrics": [
+    {
+      "metric": "total_revenue"
+    }
+  ],
+  "inner_join": [
+    "orders_to_customers"
+  ]
+}

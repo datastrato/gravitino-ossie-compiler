@@ -1,0 +1,12 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: arithmetic
+datasets:
+- name: numbers
+  source: SELECT 1
+  fields:
+  - name: difference
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: 2024-12-31

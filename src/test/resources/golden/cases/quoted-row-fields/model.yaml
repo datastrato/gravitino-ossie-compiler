@@ -1,0 +1,14 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: quoted_rows
+datasets:
+- name: facts
+  source: SELECT * FROM (VALUES (1, 21, true), (2, 23, false), (3, 22, true)) AS t(x, y, active)
+  fields:
+  - {name: mixed, expression: {dialects: [{dialect: TRINO, expression: source.x}]}}
+  - {name: '"MiXeD"', expression: {dialects: [{dialect: TRINO, expression: source.y}]}}
+  - name: details
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: CAST(ROW(source.active) AS ROW(active BOOLEAN))

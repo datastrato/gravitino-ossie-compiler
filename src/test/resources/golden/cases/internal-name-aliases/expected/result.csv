@@ -1,0 +1,4 @@
+BRANCH_ID,C0,total_revenue,nullable_count
+EAST,EAST,350,\N
+WEST,WEST,300,0
+NORTH,NORTH,\N,\N

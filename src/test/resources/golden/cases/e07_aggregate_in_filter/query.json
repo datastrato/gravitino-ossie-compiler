@@ -1,0 +1,6 @@
+{
+  "metrics": [
+    "orders.total_revenue"
+  ],
+  "filter": "SUM(orders.amount) > 100"
+}

@@ -1,0 +1,8 @@
+# Copyright 2026 Datastrato Inc.
+description: Selecting a date role for a dimension leaves an unqualified filter path ambiguous.
+fixture: date-roles
+dialects:
+- trino
+covers:
+- using
+- join

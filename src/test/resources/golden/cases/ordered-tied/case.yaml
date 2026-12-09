@@ -1,0 +1,8 @@
+# Copyright 2026 Datastrato Inc.
+description: Sorting equal revenues allows ties. Pagination orders tied regions by
+  their names.
+fixture: retail
+covers:
+- order
+dialects:
+- trino

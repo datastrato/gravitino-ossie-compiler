@@ -1,0 +1,26 @@
+{
+  "model" : "expression_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "DATASET",
+            "inputs" : [ ],
+            "dataset" : "orders"
+          } ],
+          "components" : [ "c0" ],
+          "groupBy" : [ ]
+        } ],
+        "homeDataset" : "orders"
+      } ],
+      "metric" : "orders.array_filtered",
+      "expression" : "ARRAY_AGG(amount) FILTER (WHERE amount > 0)"
+    } ],
+    "columns" : [ "array_filtered" ]
+  }
+}

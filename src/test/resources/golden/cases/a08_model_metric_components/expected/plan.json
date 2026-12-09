@@ -1,0 +1,43 @@
+{
+  "model" : "retail_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "COMBINE",
+        "inputs" : [ {
+          "type" : "BRANCH",
+          "inputs" : [ {
+            "type" : "AGGREGATE",
+            "inputs" : [ {
+              "type" : "DATASET",
+              "inputs" : [ ],
+              "dataset" : "orders"
+            } ],
+            "components" : [ "c0" ],
+            "groupBy" : [ ]
+          } ],
+          "homeDataset" : "orders"
+        }, {
+          "type" : "BRANCH",
+          "inputs" : [ {
+            "type" : "AGGREGATE",
+            "inputs" : [ {
+              "type" : "DATASET",
+              "inputs" : [ ],
+              "dataset" : "customers"
+            } ],
+            "components" : [ "c1" ],
+            "groupBy" : [ ]
+          } ],
+          "homeDataset" : "customers"
+        } ],
+        "keys" : [ ]
+      } ],
+      "metric" : "revenue_per_customer",
+      "expression" : "CAST(SUM(orders.amount) AS DOUBLE) / COUNT(DISTINCT customers.customer_id)"
+    } ],
+    "columns" : [ "revenue_per_customer" ]
+  }
+}

@@ -1,0 +1,92 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.2.0.dev0
+name: date_roles
+datasets:
+- name: orders
+  source: sales.date_roles.orders
+  primary_key:
+  - order_id
+  fields:
+  - name: order_id
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.order_id
+  - name: order_date_key
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.order_date_key
+  - name: ship_date_key
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.ship_date_key
+  - name: amount
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.amount
+  metrics:
+  - name: revenue
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: SUM(amount)
+- name: date_dim
+  source: sales.date_roles.date_dim
+  primary_key:
+  - day_key
+  fields:
+  - name: day_key
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.day_key
+  - name: month
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.month_label
+  - name: period_key
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.period_key
+- name: calendar_period
+  source: sales.date_roles.calendar_period
+  primary_key:
+  - period_key
+  fields:
+  - name: period_key
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.period_key
+  - name: year_label
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: source.year_label
+relationships:
+- name: orders_order_date
+  from: orders
+  to: date_dim
+  from_columns:
+  - order_date_key
+  to_columns:
+  - day_key
+- name: orders_ship_date
+  from: orders
+  to: date_dim
+  from_columns:
+  - ship_date_key
+  to_columns:
+  - day_key
+- name: date_to_period
+  from: date_dim
+  to: calendar_period
+  from_columns:
+  - period_key
+  to_columns:
+  - period_key

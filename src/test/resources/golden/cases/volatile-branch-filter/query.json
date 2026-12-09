@@ -1,0 +1,10 @@
+{
+  "dimensions": [
+    "customers.region"
+  ],
+  "metrics": [
+    "orders.order_count",
+    "returns.return_count"
+  ],
+  "filter": "rand() < 0.5"
+}

@@ -1,0 +1,31 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: sales_model
+nonportable_extensions:
+  - vendor_name: GRAVITINO
+    data:
+      aggregate_functions:
+        TRINO: [geometric_mean]
+datasets:
+  - name: orders
+    source: sales.legacy.orders
+    fields:
+      - name: amount
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: amount
+  - name: returns
+    source: sales.legacy.returns
+    fields:
+      - name: amount
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: amount
+metrics:
+  - name: combined_index
+    expression:
+      dialects:
+        - dialect: TRINO
+          expression: geometric_mean(CAST(orders.amount AS DOUBLE) / orders.amount) + SUM(returns.amount)

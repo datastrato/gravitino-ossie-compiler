@@ -1,0 +1,1 @@
+SELECT ca_state, SUM(ss_net_paid) AS total FROM tpcds.sf1.store_sales LEFT JOIN tpcds.sf1.customer ON ss_customer_sk = c_customer_sk LEFT JOIN tpcds.sf1.customer_address ON c_current_addr_sk = ca_address_sk GROUP BY ca_state;

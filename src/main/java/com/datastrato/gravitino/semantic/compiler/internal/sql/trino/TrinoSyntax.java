@@ -115,6 +115,20 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
     this.location = location;
   }
 
+  // Calcite's formatter uses the platform newline. Only whitespace between SQL tokens is layout.
+  static String formatLineEndings(String sql) {
+    if (!sql.contains("\r\n")) {
+      return sql;
+    }
+    SqlBaseLexer lexer = new SqlBaseLexer(CharStreams.fromString(sql));
+    StringBuilder result = new StringBuilder(sql.length());
+    for (Token token = lexer.nextToken(); token.getType() != Token.EOF; token = lexer.nextToken()) {
+      String text = token.getText();
+      result.append(token.getType() == SqlBaseLexer.WS ? text.replace("\r\n", "\n") : text);
+    }
+    return result.toString();
+  }
+
   // Preserve Trino's distinction between integer, decimal and double tokens before Calcite parses
   // them.
   static String normalizeNumbers(String sql, String numberMarker) {

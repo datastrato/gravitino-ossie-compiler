@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: A dimension two relationships away joins through the intermediate dataset.
+fixture: sales
+dialects:
+- trino
+covers:
+- paths

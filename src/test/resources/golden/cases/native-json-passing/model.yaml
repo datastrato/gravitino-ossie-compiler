@@ -1,0 +1,23 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: native_json
+datasets:
+- name: numbers
+  source: SELECT sequential_number FROM TABLE(sequence(start => 1, stop => 2))
+  fields:
+  - name: value
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: JSON_VALUE(JSON_OBJECT(), 'lax $V' PASSING source.sequential_number AS v RETURNING BIGINT)
+  metrics:
+  - name: joined
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: LISTAGG(CAST(value AS VARCHAR), ',' ON OVERFLOW ERROR) WITHIN GROUP (ORDER BY value DESC)
+  - name: total
+    expression:
+      dialects:
+      - dialect: TRINO
+        expression: SUM(value)

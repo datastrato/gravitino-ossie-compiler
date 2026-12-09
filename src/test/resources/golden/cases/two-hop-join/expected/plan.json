@@ -1,0 +1,47 @@
+{
+  "model" : "sales_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "DIMENSION_LOOKUP",
+            "inputs" : [ {
+              "type" : "JOIN",
+              "inputs" : [ {
+                "type" : "JOIN",
+                "inputs" : [ {
+                  "type" : "DATASET",
+                  "inputs" : [ ],
+                  "dataset" : "returns"
+                } ],
+                "relationship" : "returns_to_orders",
+                "joinType" : "LEFT",
+                "toDataset" : "orders",
+                "path" : [ "returns_to_orders" ]
+              } ],
+              "relationship" : "orders_to_customers",
+              "joinType" : "LEFT",
+              "toDataset" : "customers",
+              "path" : [ "returns_to_orders", "orders_to_customers" ],
+              "dimensions" : [ "name" ]
+            } ],
+            "relationship" : "returns_to_orders",
+            "keys" : [ "orders.order_id" ],
+            "groupingFields" : [ "customers.name" ]
+          } ],
+          "components" : [ "c0" ],
+          "groupBy" : [ "name" ]
+        } ],
+        "homeDataset" : "returns"
+      } ],
+      "metric" : "returned_amount",
+      "expression" : "SUM(returns.amount)"
+    } ],
+    "columns" : [ "name", "returned_amount" ]
+  }
+}

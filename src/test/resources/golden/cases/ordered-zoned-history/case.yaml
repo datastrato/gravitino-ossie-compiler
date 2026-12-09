@@ -1,0 +1,4 @@
+# Copyright 2026 Datastrato Inc.
+description: Preserve the order and nested values of two instants with the same displayed local time.
+dialects: [trino]
+covers: [order]

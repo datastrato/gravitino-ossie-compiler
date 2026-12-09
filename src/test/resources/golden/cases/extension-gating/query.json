@@ -1,0 +1,13 @@
+{
+  "dimensions": [
+    {
+      "expression": "orders.amount * 2",
+      "alias": "doubled"
+    }
+  ],
+  "metrics": [
+    {
+      "metric": "total_revenue"
+    }
+  ]
+}

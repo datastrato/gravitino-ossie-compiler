@@ -1,0 +1,39 @@
+{
+  "model" : "retail_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "BRANCH",
+      "inputs" : [ {
+        "type" : "AGGREGATE",
+        "inputs" : [ {
+          "type" : "FILTER",
+          "inputs" : [ {
+            "type" : "DIMENSION_LOOKUP",
+            "inputs" : [ {
+              "type" : "JOIN",
+              "inputs" : [ {
+                "type" : "DATASET",
+                "inputs" : [ ],
+                "dataset" : "orders"
+              } ],
+              "relationship" : "orders_to_customers",
+              "joinType" : "LEFT",
+              "toDataset" : "customers",
+              "path" : [ "orders_to_customers" ],
+              "dimensions" : [ "region" ]
+            } ],
+            "relationship" : "orders_to_customers",
+            "keys" : [ "customers.customer_id" ],
+            "groupingFields" : [ "customers.region" ]
+          } ],
+          "predicate" : "orders.amount > 100"
+        } ],
+        "components" : [ ],
+        "groupBy" : [ "order_id", "region" ]
+      } ],
+      "homeDataset" : "orders"
+    } ],
+    "columns" : [ "order_id", "region" ]
+  }
+}

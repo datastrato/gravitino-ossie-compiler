@@ -1,0 +1,40 @@
+{
+  "model" : "quoted_rows",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "LIMIT",
+      "inputs" : [ {
+        "type" : "SORT",
+        "inputs" : [ {
+          "type" : "BRANCH",
+          "inputs" : [ {
+            "type" : "AGGREGATE",
+            "inputs" : [ {
+              "type" : "FILTER",
+              "inputs" : [ {
+                "type" : "DATASET",
+                "inputs" : [ ],
+                "dataset" : "facts"
+              } ],
+              "predicate" : "facts.details.active"
+            } ],
+            "components" : [ ],
+            "groupBy" : [ "mixed", "MiXeD" ]
+          } ],
+          "homeDataset" : "facts"
+        } ],
+        "keys" : [ {
+          "output" : "MiXeD",
+          "direction" : "DESC"
+        }, {
+          "output" : "mixed",
+          "direction" : "ASC"
+        } ]
+      } ],
+      "limit" : 2,
+      "offset" : 0
+    } ],
+    "columns" : [ "mixed", "MiXeD" ]
+  }
+}

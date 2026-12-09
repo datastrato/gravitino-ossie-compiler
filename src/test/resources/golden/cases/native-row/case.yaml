@@ -1,0 +1,8 @@
+# Copyright 2026 Datastrato Inc.
+description: Preserve Trino values and types for row.
+fixture: expressions
+dialects:
+- trino
+covers:
+- native-expressions
+- source

@@ -1,0 +1,26 @@
+{
+  "model" : "constants",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "DATASET",
+            "inputs" : [ ],
+            "dataset" : "buckets"
+          } ],
+          "components" : [ ],
+          "groupBy" : [ "bucket" ]
+        } ],
+        "homeDataset" : "buckets"
+      } ],
+      "metric" : "constant_count",
+      "expression" : "40 + 2"
+    } ],
+    "columns" : [ "bucket", "constant_count" ]
+  }
+}

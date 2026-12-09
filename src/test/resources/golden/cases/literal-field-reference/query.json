@@ -1,0 +1,6 @@
+{
+  "dimensions": [
+    "orders.reference_text"
+  ],
+  "filter": "'orders.' || 'amount' = 'orders.amount'"
+}

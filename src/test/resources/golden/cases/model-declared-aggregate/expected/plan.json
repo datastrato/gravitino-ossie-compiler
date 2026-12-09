@@ -1,0 +1,43 @@
+{
+  "model" : "sales_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "COMBINE",
+        "inputs" : [ {
+          "type" : "BRANCH",
+          "inputs" : [ {
+            "type" : "AGGREGATE",
+            "inputs" : [ {
+              "type" : "DATASET",
+              "inputs" : [ ],
+              "dataset" : "orders"
+            } ],
+            "components" : [ "c0" ],
+            "groupBy" : [ ]
+          } ],
+          "homeDataset" : "orders"
+        }, {
+          "type" : "BRANCH",
+          "inputs" : [ {
+            "type" : "AGGREGATE",
+            "inputs" : [ {
+              "type" : "DATASET",
+              "inputs" : [ ],
+              "dataset" : "returns"
+            } ],
+            "components" : [ "c1" ],
+            "groupBy" : [ ]
+          } ],
+          "homeDataset" : "returns"
+        } ],
+        "keys" : [ ]
+      } ],
+      "metric" : "combined_index",
+      "expression" : "geometric_mean(CAST(orders.amount AS DOUBLE) / orders.amount) + SUM(returns.amount)"
+    } ],
+    "columns" : [ "combined_index" ]
+  }
+}

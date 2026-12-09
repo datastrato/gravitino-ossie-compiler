@@ -1,0 +1,104 @@
+{
+  "model" : "stores_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "METRIC",
+        "inputs" : [ {
+          "type" : "COMBINE",
+          "inputs" : [ {
+            "type" : "BRANCH",
+            "inputs" : [ {
+              "type" : "AGGREGATE",
+              "inputs" : [ {
+                "type" : "DIMENSION_LOOKUP",
+                "inputs" : [ {
+                  "type" : "DIMENSION_LOOKUP",
+                  "inputs" : [ {
+                    "type" : "JOIN",
+                    "inputs" : [ {
+                      "type" : "JOIN",
+                      "inputs" : [ {
+                        "type" : "DATASET",
+                        "inputs" : [ ],
+                        "dataset" : "store_sales"
+                      } ],
+                      "relationship" : "store_sales_to_item",
+                      "joinType" : "LEFT",
+                      "toDataset" : "item",
+                      "path" : [ "store_sales_to_item" ],
+                      "dimensions" : [ "brand" ]
+                    } ],
+                    "relationship" : "store_sales_to_sale_date",
+                    "joinType" : "LEFT",
+                    "toDataset" : "date_dim",
+                    "path" : [ "store_sales_to_sale_date" ],
+                    "dimensions" : [ "year" ]
+                  } ],
+                  "relationship" : "store_sales_to_item",
+                  "keys" : [ "item.item_id" ],
+                  "groupingFields" : [ "item.brand" ]
+                } ],
+                "relationship" : "store_sales_to_sale_date",
+                "keys" : [ "date_dim.date_id" ],
+                "groupingFields" : [ "date_dim.year" ]
+              } ],
+              "components" : [ "c0" ],
+              "groupBy" : [ "brand", "year" ]
+            } ],
+            "homeDataset" : "store_sales"
+          }, {
+            "type" : "BRANCH",
+            "inputs" : [ {
+              "type" : "AGGREGATE",
+              "inputs" : [ {
+                "type" : "DIMENSION_LOOKUP",
+                "inputs" : [ {
+                  "type" : "DIMENSION_LOOKUP",
+                  "inputs" : [ {
+                    "type" : "JOIN",
+                    "inputs" : [ {
+                      "type" : "JOIN",
+                      "inputs" : [ {
+                        "type" : "DATASET",
+                        "inputs" : [ ],
+                        "dataset" : "store_returns"
+                      } ],
+                      "relationship" : "store_returns_to_item",
+                      "joinType" : "LEFT",
+                      "toDataset" : "item",
+                      "path" : [ "store_returns_to_item" ],
+                      "dimensions" : [ "brand" ]
+                    } ],
+                    "relationship" : "store_returns_to_return_date",
+                    "joinType" : "LEFT",
+                    "toDataset" : "date_dim",
+                    "path" : [ "store_returns_to_return_date" ],
+                    "dimensions" : [ "year" ]
+                  } ],
+                  "relationship" : "store_returns_to_item",
+                  "keys" : [ "item.item_id" ],
+                  "groupingFields" : [ "item.brand" ]
+                } ],
+                "relationship" : "store_returns_to_return_date",
+                "keys" : [ "date_dim.date_id" ],
+                "groupingFields" : [ "date_dim.year" ]
+              } ],
+              "components" : [ "c1" ],
+              "groupBy" : [ "brand", "year" ]
+            } ],
+            "homeDataset" : "store_returns"
+          } ],
+          "keys" : [ "brand", "year" ]
+        } ],
+        "metric" : "store_sales.total_sales",
+        "expression" : "SUM(sales_amount)"
+      } ],
+      "metric" : "store_returns.total_returns",
+      "expression" : "SUM(return_amount)"
+    } ],
+    "columns" : [ "brand", "year", "total_sales", "total_returns" ]
+  }
+}

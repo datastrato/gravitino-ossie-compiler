@@ -1,0 +1,10 @@
+# Copyright 2026 Datastrato Inc.
+description: Name not found.
+fixture: ossie-retail
+dialects:
+- trino
+covers:
+- selection
+upstream:
+  id: e04_name_not_found
+  commit: 3719487ff2744b207d0cc9bed66f5406f410dc3d

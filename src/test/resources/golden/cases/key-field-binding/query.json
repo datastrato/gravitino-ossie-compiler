@@ -1,0 +1,6 @@
+{
+  "dimensions": ["customers.region"],
+  "metrics": ["total_revenue"],
+  "filter": "orders.amount > 100",
+  "offset": 1
+}

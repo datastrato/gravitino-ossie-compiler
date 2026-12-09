@@ -1,0 +1,44 @@
+{
+  "model" : "stores_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "FILTER",
+            "inputs" : [ {
+              "type" : "DIMENSION_LOOKUP",
+              "inputs" : [ {
+                "type" : "JOIN",
+                "inputs" : [ {
+                  "type" : "DATASET",
+                  "inputs" : [ ],
+                  "dataset" : "store_sales"
+                } ],
+                "relationship" : "store_sales_to_sale_date",
+                "joinType" : "LEFT",
+                "toDataset" : "date_dim",
+                "path" : [ "store_sales_to_sale_date" ],
+                "filter" : true
+              } ],
+              "relationship" : "store_sales_to_sale_date",
+              "keys" : [ "date_dim.date_id" ],
+              "groupingFields" : [ ]
+            } ],
+            "predicate" : "date_dim.year = 2024"
+          } ],
+          "components" : [ "c0" ],
+          "groupBy" : [ ]
+        } ],
+        "homeDataset" : "store_sales"
+      } ],
+      "metric" : "store_sales.total_sales",
+      "expression" : "SUM(sales_amount)"
+    } ],
+    "columns" : [ "total_sales" ]
+  }
+}

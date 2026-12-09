@@ -1,0 +1,16 @@
+{
+  "dimensions": [
+    {
+      "field": "customers.region",
+      "alias": "BRANCH_ID"
+    },
+    {
+      "field": "customers.region",
+      "alias": "C0"
+    }
+  ],
+  "metrics": [
+    "orders.total_revenue",
+    "returns.nullable_count"
+  ]
+}

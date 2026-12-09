@@ -1,0 +1,9 @@
+{
+  "metrics": [
+    {
+      "metric": "total_revenue"
+    }
+  ],
+  "limit": 0,
+  "offset": 5
+}

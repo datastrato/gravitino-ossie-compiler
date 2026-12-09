@@ -1,0 +1,36 @@
+{
+  "model" : "sales_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "SORT",
+      "inputs" : [ {
+        "type" : "METRIC",
+        "inputs" : [ {
+          "type" : "BRANCH",
+          "inputs" : [ {
+            "type" : "AGGREGATE",
+            "inputs" : [ {
+              "type" : "FILTER",
+              "inputs" : [ {
+                "type" : "DATASET",
+                "inputs" : [ ],
+                "dataset" : "orders"
+              } ],
+              "predicate" : "orders.order_status = 'COMPLETE'"
+            } ],
+            "components" : [ "c0" ],
+            "groupBy" : [ "order_month" ]
+          } ],
+          "homeDataset" : "orders"
+        } ],
+        "metric" : "total_revenue",
+        "expression" : "SUM(orders.amount)"
+      } ],
+      "keys" : [ {
+        "output" : "order_month"
+      } ]
+    } ],
+    "columns" : [ "order_month", "total_revenue" ]
+  }
+}
