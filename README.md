@@ -4,63 +4,130 @@
 
 # Ossie Semantic Query Compiler
 
-The compiler turns an Apache Ossie Layer 3 query into SQL. Java callers supply an
-Ossie model and a query, and receive a SQL statement with its projected columns or a diagnostic.
+The compiler turns an [Apache Ossie](https://github.com/apache/ossie) semantic model and a
+Layer 3 query into one SQL statement for a target engine. A query names dimensions, metrics and
+an optional filter. The compiler derives the joins from the model's relationships, counts each
+fact row once per group even when the data violates a declared cardinality, and combines metrics
+from several fact datasets. It never executes SQL.
 
-Build and test the Java library with JDK 17 and the Gradle wrapper.
+The compiler is available as a Java library and a command-line tool.
+
+## Status
+
+- Version `0.1.0-SNAPSHOT`. It is not published to Maven Central. Build it from source.
+- Trino is the only supported dialect. The generated SQL is tested on Trino 478.
+- Models follow Ossie `0.2.0.dev0`. Ossie `0.3.0.dev0` models are also read. Only
+  expressions written for the target dialect are compiled, not the portable `OSSIE_SQL_2026`.
+
+## Example
+
+The [retail model](src/test/resources/golden/fixtures/retail/model.yaml) defines `customers`,
+`orders` and `returns`, with a relationship from each fact dataset to `customers`. Ask for revenue
+and returns by customer region:
 
 ```sh
-./gradlew build
+semantic-query-compiler compile --model model.yaml --dialect trino \
+  --dimensions customers.region \
+  --metrics orders.total_revenue --metrics returns.total_returns
 ```
 
-For installation, query examples and Java embedding, see the [user guide](docs/usage.md).
+The compiler aggregates each fact dataset in its own branch and combines the branches on
+`region`. On the [Layer 3 example data](src/test/resources/golden/fixtures/retail/data/setup.sql),
+Trino returns:
 
-The library targets Java 8. Its public types are in
-`com.datastrato.gravitino.semantic.compiler.api`.
+| region | total_revenue | total_returns |
+| --- | ---: | ---: |
+| EAST | 350 | 25 |
+| WEST | 300 | NULL |
+| NORTH | NULL | 10 |
 
-## Conformance tests
+Joining all three tables before aggregating would count customer C1's return once for each of
+their two orders, and starting from `orders` would drop NORTH. Run the same request with `explain`
+to see the chosen paths and how each branch counts its rows.
 
-Run `./gradlew test` to compare the Java API's SQL, Explain trees, and diagnostics
-against the [golden cases](src/test/resources/golden/cases). Each case identifies
-the rules it covers. The test suite writes the index to
-`build/golden-actual/rule-coverage.tsv`. To update reviewed SQL and plan snapshots
-for selected cases, run `./gradlew updateGoldens -PgoldenCases=<case-id>` and
-inspect the resulting diff.
+## Quick start
 
-Imported Apache Ossie cases record their upstream IDs and revisions in their
-manifests. Their attribution is in the [golden fixture NOTICE](src/test/resources/golden/NOTICE).
+Build with JDK 17. The library runs on Java 8 or later.
 
-In an expected result CSV, `\N` stands for SQL NULL. Prefix a literal leading
-backslash with a second backslash, so `\\N` represents the string `\N`.
-Use `true` and `false` for Boolean columns. The runner compares `REAL` and
-`DOUBLE` at their declared precision, so `1.0E7` and `10000000.0` match.
-A grouped floating-point dimension may return either sign of zero. For metrics,
-the comparison checks the sign.
-In arrays, rows and maps, a `DECIMAL` can be a JSON number such as `2.10`.
-Use Base64 for `VARBINARY` values, for example `EjQ=` for `X'1234'`.
-Represent a MAP with ARRAY, ROW or MAP keys as a JSON array of `[key, value]` pairs.
-Write `TIME WITH TIME ZONE` and `TIMESTAMP WITH TIME ZONE` values in UTC,
-including those inside collections. This distinguishes the two occurrences of a
-local clock time during a daylight-saving change.
+```sh
+./gradlew :cli:installDist
+compiler=cli/build/install/semantic-query-compiler/bin/semantic-query-compiler
+model=src/test/resources/golden/fixtures/retail/model.yaml
 
-With JDK 17 on PATH, Docker and PyYAML 6.0.3 installed, run the packaged CLI
-against the shared cases and execute the generated SQL on Trino 478.
+"$compiler" describe --model "$model"
+"$compiler" dimensions --model "$model" --dialect trino \
+  --metrics orders.total_revenue --metrics returns.total_returns
+"$compiler" compile --model "$model" --dialect trino \
+  --dimensions customers.region --metrics orders.total_revenue \
+  --filter "orders.amount >= 100"
+"$compiler" explain --model "$model" --dialect trino \
+  --dimensions customers.region --metrics orders.total_revenue --format text
+```
+
+`describe` lists the datasets, fields, metrics and relationships of a model. `dimensions` lists
+the fields that can group all the given metrics. Run `"$compiler" --help` or
+`"$compiler" <command> --help` for every option.
+
+To call the compiler from Java, install the library into your local Maven repository:
+
+```sh
+./gradlew :publishToMavenLocal
+```
+
+Then depend on `com.datastrato.gravitino:gravitino-ossie-compiler:0.1.0-SNAPSHOT`:
+
+```java
+Result<OssieModel> loaded = OssieModel.parse(modelYaml);
+SemanticQuery query = SemanticQuery.fromJson(new ObjectMapper().readTree(
+    "{\"dimensions\":[\"customers.region\"],\"metrics\":[\"orders.total_revenue\"]}"));
+Result<CompiledQuery> result =
+    SemanticQueryCompiler.create().compile(loaded.getValue(), query, "trino");
+if (result.isSuccess()) {
+  System.out.println(result.getValue().getSql());
+} else {
+  System.err.println(result.getDiagnostics());
+}
+```
+
+Check `loaded.isSuccess()` before using the model. See the [reference](docs/reference.md) for
+query options, the Java API and error codes.
+
+## Limitations
+
+- Layer 2 queries are not supported: SQL over the model, `HAVING`, paths from a one side to a
+  many side, and self-relationships.
+- Window metrics and aggregates whose arguments read several datasets are rejected.
+- When a branch cannot deduplicate on the dimension side, it numbers every row of its fact
+  dataset with `ROW_NUMBER() OVER ()`. Trino evaluates that window without partitioning, which
+  can be slow on large tables. Filters and dimension expressions that call functions often take
+  this path. Explain shows it as `ROW_DEDUPLICATION`.
+
+## Documentation
+
+- [Reference](docs/reference.md): CLI, query JSON, extensions, model support, Java API, Explain
+  and error codes.
+- [Design](design-docs/semantic-query-compiler-design.md): query semantics, architecture and
+  design choices.
+
+## Development
+
+`./gradlew build` compiles the code and runs the unit and golden tests. The
+[golden cases](src/test/resources/golden/cases) compare SQL, Explain trees and diagnostics.
+To update reviewed snapshots for selected cases, run
+`./gradlew updateGoldens -PgoldenCases=<case-id>` and review the diff.
+
+With Docker and PyYAML 6.0.3 installed, run the packaged CLI against the same cases and execute the
+generated SQL on Trino 478:
 
 ```sh
 ./gradlew test :cli:installDist
-python3 -m unittest discover -s src/test/python
 python3 src/test/python/trino_acceptance.py
 ```
 
-The runner checks the Trino expression trees from every golden model and query and
-each differential seed against the target image's parser. For cases with a
-hand-written SQL reference, it compares the result rows and column types on
-Trino. The runner checks the distributed TPC-DS SF1 plans and executes both
-two-hop strategies against their references. Pass `--execute-tpcds` to compare
-rows for the other SF1 cases. Search-limit fixtures also run through the packaged
-CLI. A test-only Java adapter disables native aggregate filters and null ordering.
-The runner executes its rewritten SQL on Trino and compares it with native SQL.
+Pass `--execute-tpcds` to also compare rows for the TPC-DS SF1 cases.
+`python3 src/test/python/tpcds_benchmark.py` measures elapsed time and input bytes against
+hand-written SQL.
 
-To measure median elapsed time and physical input bytes on stored SF1 data, run
-`python3 src/test/python/tpcds_benchmark.py`. It writes the measured and
-reference values to `build/tpcds-benchmark.json`.
+## License
+
+[Apache License 2.0](LICENSE)
