@@ -7,6 +7,19 @@ import java.util.List;
 
 /** An embeddable compiler with no file, network, authentication or execution responsibilities. */
 public interface SemanticQueryCompiler {
+  /** @return a compiler with the dialects supported by this release */
+  static SemanticQueryCompiler create() {
+    return new SemanticCompilerImpl();
+  }
+
+  /**
+   * @param limit maximum relationship-search steps per operation, including discovery
+   * @return a compiler configured with this nonnegative search limit
+   */
+  static SemanticQueryCompiler createWithPathSearchLimit(int limit) {
+    return new SemanticCompilerImpl(limit);
+  }
+
   /**
    * Compiles one request to a complete SQL statement.
    *

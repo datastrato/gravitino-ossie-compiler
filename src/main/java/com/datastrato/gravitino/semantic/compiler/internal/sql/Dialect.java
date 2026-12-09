@@ -3,13 +3,18 @@
  */
 package com.datastrato.gravitino.semantic.compiler.internal.sql;
 
+import java.util.List;
 import javax.annotation.Nullable;
 import org.apache.calcite.avatica.util.Casing;
+import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlFunctionCategory;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.SqlUnresolvedFunction;
 import org.apache.calcite.sql.parser.SqlParseException;
 import org.apache.calcite.sql.parser.SqlParser;
+import org.apache.calcite.sql.parser.SqlParserPos;
 
 /**
  * Target-engine dialect support for expression parsing and SQL rendering.
@@ -27,6 +32,63 @@ public interface Dialect {
     EXPLICIT_NULL_ORDERING,
     /** FILTER on an aggregate call. */
     AGGREGATE_FILTER
+  }
+
+  /**
+   * @param name function identifier as parsed
+   * @return whether a built-in function can be resolved under this qualifier
+   */
+  default boolean isBuiltInNamespace(SqlIdentifier name) {
+    return name.isSimple();
+  }
+
+  /**
+   * @param name native function, with its catalog and schema when qualified
+   * @return whether this dialect recognizes the function as scalar
+   */
+  default boolean isBuiltInScalar(SqlIdentifier name) {
+    return false;
+  }
+
+  /**
+   * @param call parsed native function
+   * @return whether the function can produce a new value on every call with the same arguments
+   */
+  default boolean isVolatileFunction(SqlCall call) {
+    return false;
+  }
+
+  /**
+   * Protects a volatile sample computed before the caller's condition. SQL NULL marks a failure
+   * that is raised only if the caller reads the sample.
+   *
+   * @param value wrapped row whose value may raise an evaluation error
+   * @return native expression returning NULL on an evaluation error
+   */
+  default SqlNode tryValue(SqlNode value) {
+    SqlParserPos pos = value.getParserPosition();
+    SqlUnresolvedFunction op =
+        new SqlUnresolvedFunction(
+            new SqlIdentifier("TRY", pos), null, null, null, null, SqlFunctionCategory.SYSTEM);
+    return op.createCall(pos, value);
+  }
+
+  /**
+   * @param call original volatile computation
+   * @param inputs deterministic input expressions whose native errors can be preserved
+   * @return a scalar expression that raises a catchable evaluation error without resampling
+   */
+  default SqlNode failedSample(SqlCall call, List<SqlNode> inputs) {
+    throw new UnsupportedOperationException(
+        "Dialect does not support reporting failures in volatile samples");
+  }
+
+  /**
+   * @param name function identifier as parsed, including its qualifiers
+   * @return whether this dialect provides this aggregate
+   */
+  default boolean isBuiltInAggregate(SqlIdentifier name) {
+    return false;
   }
 
   /**

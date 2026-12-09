@@ -1,0 +1,85 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.2.0.dev0
+name: sales_model
+datasets:
+  - name: customers
+    source: sales.mart.customers
+    primary_key: [customer_id]
+    fields:
+      - name: customer_id
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: customer_id
+      - name: region
+        datatype: String
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: region
+  - name: orders
+    source: sales.mart.orders
+    primary_key: [order_id]
+    fields:
+      - name: order_id
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: order_id
+      - name: customer_id
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: o_custkey
+      - name: amount
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: amount
+    metrics:
+      - name: total_revenue
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: SUM(amount)
+  - name: returns
+    source: sales.mart.returns
+    primary_key: [return_id]
+    fields:
+      - name: return_id
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: return_id
+      - name: customer_id
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: customer_id
+      - name: amount
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: amount
+    metrics:
+      - name: total_returns
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: SUM(amount)
+      - name: nullable_count
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: NULLIF(COUNT(*), 1)
+relationships:
+  - name: orders_to_customers
+    from: orders
+    to: customers
+    from_columns: [customer_id]
+    to_columns: [customer_id]
+  - name: returns_to_customers
+    from: returns
+    to: customers
+    from_columns: [customer_id]
+    to_columns: [customer_id]

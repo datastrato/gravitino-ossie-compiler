@@ -55,4 +55,9 @@ public final class Diagnostic {
   public String getMember() {
     return member;
   }
+
+  @Override
+  public String toString() {
+    return code + ": " + message + " (" + location + ")";
+  }
 }

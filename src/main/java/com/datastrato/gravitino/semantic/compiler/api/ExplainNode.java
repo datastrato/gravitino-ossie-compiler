@@ -22,6 +22,8 @@ public abstract class ExplainNode {
     DIMENSION_LOOKUP,
     /** The deduplicated join-key relation that counts each home row once. */
     KEY_RELATION,
+    /** Each original home row contributes once per projected dimension tuple. */
+    ROW_DEDUPLICATION,
     /** The row filter applied before aggregation. */
     FILTER,
     /** Component aggregates of one branch, grouped by the dimensions. */
@@ -234,6 +236,28 @@ public abstract class ExplainNode {
 
     /**
      * @return home join fields
+     */
+    public List<String> getFields() {
+      return fields;
+    }
+  }
+
+  /** Collapses repeated join matches for each home row and projected dimension tuple. */
+  public static final class RowDeduplication extends ExplainNode {
+    private final List<String> fields;
+
+    /**
+     * @param fields home fields used by the joins, filter, or grouping expressions
+     * @param input joined and filtered rows
+     */
+    public RowDeduplication(List<String> fields, ExplainNode input) {
+      super(Type.ROW_DEDUPLICATION, Collections.singletonList(input));
+      this.fields = immutable(fields);
+    }
+
+    /**
+     * @return model-level home fields used by this step. Separate source rows may share these
+     *     values.
      */
     public List<String> getFields() {
       return fields;

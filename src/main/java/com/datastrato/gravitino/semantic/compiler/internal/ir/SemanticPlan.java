@@ -28,7 +28,7 @@ public final class SemanticPlan {
   private final List<SemanticQuery.SortKey> sorts;
   @Nullable private final Long limit;
   @Nullable private final Long offset;
-  private final List<String> outputs;
+  private final OutputNames outputs;
 
   /**
    * Creates the lowering plan.
@@ -51,6 +51,30 @@ public final class SemanticPlan {
       @Nullable Long limit,
       @Nullable Long offset,
       List<String> outputs) {
+    this(branches, combineKeys, metrics, windows, sorts, limit, offset, new OutputNames(outputs));
+  }
+
+  /**
+   * Creates a plan with its resolved output identifiers.
+   *
+   * @param branches one per home dataset, or a single anchor branch for dimension-only queries
+   * @param combineKeys dimension output names the branches merge on
+   * @param metrics model-scoped metrics evaluated from component values
+   * @param windows window steps evaluated over the combined rows
+   * @param sorts resolved output sort keys
+   * @param limit row limit, or null
+   * @param offset row offset, or null
+   * @param outputs resolved SQL keys and public result labels
+   */
+  public SemanticPlan(
+      List<Branch> branches,
+      List<String> combineKeys,
+      List<MetricValue> metrics,
+      List<WindowStep> windows,
+      List<SemanticQuery.SortKey> sorts,
+      @Nullable Long limit,
+      @Nullable Long offset,
+      OutputNames outputs) {
     this.branches = immutable(branches);
     this.combineKeys = immutable(combineKeys);
     this.metrics = immutable(metrics);
@@ -58,7 +82,7 @@ public final class SemanticPlan {
     this.sorts = immutable(sorts);
     this.limit = limit;
     this.offset = offset;
-    this.outputs = immutable(outputs);
+    this.outputs = outputs;
   }
 
   /**
@@ -116,6 +140,13 @@ public final class SemanticPlan {
    * @return output column names in query order
    */
   public List<String> getOutputs() {
+    return outputs.keys();
+  }
+
+  /**
+   * @return the mapping from internal columns to result labels
+   */
+  public OutputNames outputNames() {
     return outputs;
   }
 
