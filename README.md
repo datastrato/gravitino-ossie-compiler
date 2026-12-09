@@ -131,3 +131,8 @@ hand-written SQL.
 ## License
 
 [Apache License 2.0](LICENSE)
+
+The CLI distribution bundles third-party libraries. Their licenses and notices are listed in
+[cli/LICENSE.bin](cli/LICENSE.bin) and [cli/NOTICE.bin](cli/NOTICE.bin), which the distribution ships
+as `LICENSE` and `NOTICE`. `./gradlew check` fails when that list no longer matches the bundled
+libraries.
