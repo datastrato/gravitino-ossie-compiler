@@ -101,8 +101,8 @@ final class TrinoExpressions {
 
   static SqlNode parse(
       String text, Function<String, SqlNode> parser, String errorCode, String location) {
-    if (text == null) {
-      return parser.apply(null);
+    if (text == null || text.trim().isEmpty()) {
+      return parser.apply(text);
     }
     String lower = text.toLowerCase(Locale.ROOT);
     if (lower.contains("u&'")) {
@@ -118,9 +118,10 @@ final class TrinoExpressions {
     while (lower.contains(prefix)) {
       prefix += "_";
     }
-    text = TrinoSyntax.normalizeNumbers(text, prefix + "number");
     TrinoSyntax syntax = TrinoSyntax.adapt(text, prefix, errorCode, location);
-    return parseCalcite(syntax == null ? text : syntax.sql(), parser, prefix, syntax);
+    String adapted = syntax == null ? text : syntax.sql();
+    return parseCalcite(
+        TrinoSyntax.normalizeNumbers(adapted, prefix + "number"), parser, prefix, syntax);
   }
 
   private static SqlNode parseCalcite(

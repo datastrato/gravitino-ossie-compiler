@@ -109,7 +109,7 @@ final class TrinoInlineQuery extends SqlBaseBaseVisitor<Void> {
 
   @Override
   public Void visitCast(SqlBaseParser.CastContext ctx) {
-    TrinoSyntax.validateCollections(ctx.type(), "E_INVALID_MODEL", "source");
+    TrinoSyntax.validateTypeArguments(ctx.type(), "E_INVALID_MODEL", "source");
     return visit(ctx.expression());
   }
 }

@@ -63,6 +63,54 @@ class TestTrinoDialect {
   }
 
   @Test
+  void preservesTheBinaryOverloadOfSubstring() {
+    assertTrinoRoundTrip("SUBSTRING(X'010203' FROM 2 FOR 1)");
+    assertTrinoRoundTrip("SUBSTRING(source.payload FROM source.offset_bytes)");
+    assertTrinoRoundTrip("substring('abc', 2, 1)");
+  }
+
+  @Test
+  void preservesQuantileDigestTypeArguments() {
+    assertTrinoRoundTrip("value_at_quantile(CAST(source.sketch AS qdigest(bigint)), 0.5)");
+    assertTrinoRoundTrip("TRY_CAST(source.sketch AS qdigest(double))");
+    for (String type : List.of("qdigest(3)", "qdigest(bigint, bigint)")) {
+      DialectException error =
+          assertThrows(
+              DialectException.class,
+              () -> TrinoDialect.INSTANCE.parseExpression("CAST(x AS " + type + ")", "field"));
+      assertEquals("E_INVALID_EXPRESSION", error.getCode());
+    }
+  }
+
+  @Test
+  void rejectsBooleanTestsOutsideTrinoGrammar() {
+    for (String predicate : List.of("IS TRUE", "IS NOT TRUE", "IS FALSE", "IS NOT FALSE")) {
+      DialectException error =
+          assertThrows(
+              DialectException.class,
+              () -> TrinoDialect.INSTANCE.parseExpression("orders.paid " + predicate, "filter"));
+      assertEquals("E_INVALID_EXPRESSION", error.getCode());
+      assertEquals("filter", error.getLocation());
+    }
+    assertTrinoRoundTrip("orders.paid IS NOT DISTINCT FROM TRUE");
+  }
+
+  @Test
+  void distinguishesIntegerNegationFromASignedLiteral() {
+    for (String text :
+        List.of(
+            "TRY(-(-2147483648))",
+            "- -9223372036854775808",
+            "-(2147483648)",
+            "-2147483648",
+            "1 - -(-2147483648)",
+            "ARRAY_AGG(-(-2147483648) ORDER BY ts)",
+            "2 * -(-3)")) {
+      assertTrinoRoundTrip(text);
+    }
+  }
+
+  @Test
   void bindsOnlyFreeColumnsInLambdasAndRowDereferences() {
     String input = "transform(items, X -> x.amount + items[1].amount)";
     SqlNode expression = TrinoDialect.INSTANCE.parseExpression(input, "test");
@@ -128,7 +176,8 @@ class TestTrinoDialect {
             DialectException.class,
             () ->
                 TrinoDialect.INSTANCE.render(
-                    TrinoDialect.INSTANCE.parseExpression("a BETWEEN SYMMETRIC 2 AND 1", "test")));
+                    org.apache.calcite.sql.parser.SqlParser.create("a BETWEEN SYMMETRIC 2 AND 1")
+                        .parseExpression()));
     assertEquals("E_SQL_GENERATION", error.getCode());
   }
 

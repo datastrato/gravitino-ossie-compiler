@@ -33,6 +33,8 @@ import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.SqlNumericLiteral;
+import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.SqlSpecialOperator;
 import org.apache.calcite.sql.SqlUserDefinedTypeNameSpec;
 import org.apache.calcite.sql.SqlWriter;
@@ -73,6 +75,19 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
   }
 
   private static final NativeCall JSON_CALL = new NativeCall("SQL/JSON", false);
+
+  // -(2147483648) negates a BIGINT. Removing the parentheses makes it an INTEGER literal.
+  private static final SqlSpecialOperator NEGATE_LITERAL =
+      new SqlSpecialOperator(
+          "-", SqlKind.MINUS_PREFIX, SqlStdOperatorTable.UNARY_MINUS.getLeftPrec()) {
+        @Override
+        public void unparse(SqlWriter writer, SqlCall call, int leftPrec, int rightPrec) {
+          writer.print("-");
+          SqlWriter.Frame frame = writer.startList("(", ")");
+          call.operand(0).unparse(writer, 0, 0);
+          writer.endList(frame);
+        }
+      };
 
   // Keep Calcite's existing validation for the standard literal forms we already support.
   private static final Set<String> STANDARD_LITERALS =
@@ -149,7 +164,7 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
     return parser;
   }
 
-  /** Only adapt an expression that the native grammar recognizes. */
+  /** Parse a complete Trino expression. Return an adapter when Calcite needs different syntax. */
   @Nullable
   static TrinoSyntax adapt(String sql, String prefix, String errorCode, String location) {
     CommonTokenStream tokens = new CommonTokenStream(new SqlBaseLexer(CharStreams.fromString(sql)));
@@ -158,7 +173,11 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
     try {
       tree = parser.standaloneExpression();
     } catch (ParseCancellationException e) {
-      return null;
+      throw new DialectException(
+          errorCode,
+          "Invalid Trino expression near '" + parser.getCurrentToken().getText() + "'",
+          location,
+          null);
     }
     TrinoSyntax syntax = new TrinoSyntax(tokens, prefix, errorCode, location);
     syntax.visit(tree);
@@ -167,6 +186,16 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
 
   String sql() {
     return edits.getText();
+  }
+
+  @Override
+  public Void visitArithmeticUnary(SqlBaseParser.ArithmeticUnaryContext ctx) {
+    if (ctx.MINUS() != null) {
+      // Trino distinguishes unary negation from the sign in a literal. Calcite folds the two.
+      edits.replace(ctx.operator, prefix + "negate(");
+      edits.insertAfter(ctx.stop, ")");
+    }
+    return super.visitArithmeticUnary(ctx);
   }
 
   @Override
@@ -350,13 +379,14 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
   public Void visitCast(SqlBaseParser.CastContext ctx) {
     visit(ctx.expression());
     SqlBaseParser.TypeContext type = ctx.type();
-    // All collection and row field types have been parsed as types, including anonymous fields.
+    // These Trino types take other types as arguments, including anonymous ROW fields.
     String name = type.start.getText();
     if (type instanceof SqlBaseParser.RowTypeContext
         || "ARRAY".equalsIgnoreCase(name)
         || "MAP".equalsIgnoreCase(name)
+        || "QDIGEST".equalsIgnoreCase(name)
         || type instanceof SqlBaseParser.ArrayTypeContext) {
-      validateCollections(type, errorCode, location);
+      validateTypeArguments(type, errorCode, location);
       String marker = prefix + "type" + castTypes.size();
       StringBuilder spelling = new StringBuilder();
       for (int i = type.start.getTokenIndex(); i <= type.stop.getTokenIndex(); i++) {
@@ -374,19 +404,24 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
     return null;
   }
 
-  static void validateCollections(ParseTree node, String errorCode, String location) {
+  static void validateTypeArguments(ParseTree node, String errorCode, String location) {
     if (node instanceof SqlBaseParser.GenericTypeContext) {
       SqlBaseParser.GenericTypeContext type = (SqlBaseParser.GenericTypeContext) node;
       String name = type.identifier().getText();
       int count = type.typeParameter().size();
       if (("ARRAY".equalsIgnoreCase(name) && count != 1)
-          || ("MAP".equalsIgnoreCase(name) && count != 2)) {
+          || ("MAP".equalsIgnoreCase(name) && count != 2)
+          || ("QDIGEST".equalsIgnoreCase(name) && count != 1)) {
         throw new DialectException(
             errorCode, "Invalid number of type arguments for " + name, location, null);
       }
+      if ("QDIGEST".equalsIgnoreCase(name) && type.typeParameter(0).type() == null) {
+        throw new DialectException(
+            errorCode, "Expected a type argument for " + name, location, null);
+      }
     }
     for (int i = 0; i < node.getChildCount(); i++) {
-      validateCollections(node.getChild(i), errorCode, location);
+      validateTypeArguments(node.getChild(i), errorCode, location);
     }
   }
 
@@ -412,6 +447,12 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
   SqlNode restoreCall(SqlCall call) {
     String name = call.getOperator().getName();
     SqlParserPos pos = call.getParserPosition();
+    if ((prefix + "negate").equals(name)) {
+      SqlNode operand = call.operand(0);
+      SqlOperator operator =
+          operand instanceof SqlNumericLiteral ? NEGATE_LITERAL : SqlStdOperatorTable.UNARY_MINUS;
+      return operator.createCall(pos, operand);
+    }
     NativeCall nativeCall = nativeCalls.get(name);
     if (nativeCall != null) {
       return nativeCall.createCall(pos, call.getOperandList());

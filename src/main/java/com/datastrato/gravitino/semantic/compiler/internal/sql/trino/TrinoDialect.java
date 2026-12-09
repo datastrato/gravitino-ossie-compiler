@@ -139,11 +139,14 @@ public final class TrinoDialect implements Dialect {
             // Calcite assigns the call position to its implicit space. A supplied trim
             // character, even a single space, has different semantics from default whitespace.
             call.getOperator().unparse(writer, call, leftPrec, rightPrec);
-          } else if (call.getOperator() == SqlStdOperatorTable.ROW) {
-            SqlWriter.Frame frame = writer.startFunCall("ROW");
-            for (SqlNode field : call.getOperandList()) {
+          } else if (call.getOperator() == SqlStdOperatorTable.ROW
+              || call.getOperator() == SqlStdOperatorTable.SUBSTRING) {
+            // Trino resolves the FROM/FOR form to substr, which also accepts VARBINARY.
+            String name = call.getOperator() == SqlStdOperatorTable.ROW ? "ROW" : "SUBSTR";
+            SqlWriter.Frame frame = writer.startFunCall(name);
+            for (SqlNode operand : call.getOperandList()) {
               writer.sep(",");
-              field.unparse(writer, 0, 0);
+              operand.unparse(writer, 0, 0);
             }
             writer.endFunCall(frame);
           } else {
