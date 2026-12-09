@@ -56,10 +56,6 @@ final class ExplainText {
             + ", groupingFields="
             + lookup.getGroupingFields()
             + "]";
-      case KEY_RELATION:
-        return "KeyRelation ["
-            + String.join(", ", ((ExplainNode.KeyRelation) node).getFields())
-            + "]";
       case ROW_DEDUPLICATION:
         return "RowDeduplication [fields="
             + ((ExplainNode.RowDeduplication) node).getFields()

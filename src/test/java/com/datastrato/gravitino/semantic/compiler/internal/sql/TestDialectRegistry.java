@@ -45,10 +45,6 @@ class TestDialectRegistry {
       return "\"" + identifier + "\"";
     }
 
-    @Override
-    public SqlNode nullSafeEquals(SqlNode left, SqlNode right) {
-      throw new UnsupportedOperationException();
-    }
 
     @Override
     public SqlNode sortKey(SqlNode key, boolean descending, @Nullable Boolean nullsFirst) {

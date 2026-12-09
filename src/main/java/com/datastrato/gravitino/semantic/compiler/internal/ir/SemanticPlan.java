@@ -7,11 +7,7 @@ import com.datastrato.gravitino.semantic.compiler.api.SemanticQuery;
 import com.datastrato.gravitino.semantic.compiler.internal.binding.BoundExpression;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import javax.annotation.Nullable;
 import org.apache.calcite.sql.SqlNode;
 
@@ -228,37 +224,6 @@ public final class SemanticPlan {
      */
     public List<DimensionLookup> getLookups() {
       return lookups;
-    }
-
-    /**
-     * @return physical home keys that cannot be NULL in the general key relation. An inner equality
-     *     join requires a match at every preceding equality step on its path.
-     */
-    public Set<String> matchedHomeKeys() {
-      Map<String, Set<String>> keysByAlias = new LinkedHashMap<>();
-      Set<String> required = new LinkedHashSet<>();
-      for (JoinStep step : joins) {
-        if (!DimensionLookup.keyEqualities(
-            step.getCondition().getPhysical(), step.getParentAlias(), step.getAlias())) {
-          continue;
-        }
-        Set<String> rootKeys = keysByAlias.get(step.getParentAlias());
-        if (step.getParentAlias().equals(homeDataset)) {
-          rootKeys = new LinkedHashSet<>();
-          for (List<String> field : BoundExpression.columns(step.getCondition().getPhysical())) {
-            if (field.get(0).equals(homeDataset)) {
-              rootKeys.add(field.get(1));
-            }
-          }
-        }
-        if (rootKeys != null) {
-          keysByAlias.put(step.getAlias(), rootKeys);
-          if ("INNER".equals(step.getJoinType())) {
-            required.addAll(rootKeys);
-          }
-        }
-      }
-      return required;
     }
 
     /**

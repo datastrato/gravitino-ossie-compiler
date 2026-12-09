@@ -720,17 +720,6 @@ class TestTrinoDialect {
   }
 
   @Test
-  void rendersNullSafeEquality() {
-    SqlNode equality =
-        TrinoDialect.INSTANCE.nullSafeEquals(
-            TrinoDialect.INSTANCE.parseExpression("kr.customer_id", "test"),
-            TrinoDialect.INSTANCE.parseExpression("h.customer_id", "test"));
-    assertEquals(
-        "kr.customer_id IS NOT DISTINCT FROM h.customer_id",
-        TrinoDialect.INSTANCE.render(equality));
-  }
-
-  @Test
   void rendersExplicitNullPlacement() {
     SqlNode key = TrinoDialect.INSTANCE.parseExpression("revenue", "test");
     assertTrue(

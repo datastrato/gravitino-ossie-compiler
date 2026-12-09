@@ -26,8 +26,6 @@ import org.apache.calcite.sql.parser.SqlParserPos;
 public interface Dialect {
   /** SQL constructs that admit a native spelling or an equivalent shared rewrite. */
   enum SqlFeature {
-    /** Equality of nullable keys. */
-    NULL_SAFE_EQUALITY,
     /** Explicit ordering of nulls. */
     EXPLICIT_NULL_ORDERING,
     /** FILTER on an aggregate call. */
@@ -197,16 +195,6 @@ public interface Dialect {
    * @return quoted identifier text
    */
   String quoteIdentifier(String identifier);
-
-  /**
-   * Builds a NULL-safe equality between two operands, such as {@code IS NOT DISTINCT FROM} or its
-   * dialect-specific equivalent.
-   *
-   * @param left left operand
-   * @param right right operand
-   * @return predicate that is true when both operands are NULL
-   */
-  SqlNode nullSafeEquals(SqlNode left, SqlNode right);
 
   /**
    * Builds a sort key with explicit direction and NULL placement, so the order does not depend on

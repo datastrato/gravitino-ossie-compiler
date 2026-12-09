@@ -67,10 +67,6 @@ public final class RestrictedTrinoDialect implements Dialect {
     return TrinoDialect.INSTANCE.quoteIdentifier(name);
   }
 
-  @Override
-  public SqlNode nullSafeEquals(SqlNode left, SqlNode right) {
-    throw new AssertionError("native null-safe equals");
-  }
 
   @Override
   public SqlNode sortKey(SqlNode key, boolean descending, @Nullable Boolean first) {

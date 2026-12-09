@@ -19,19 +19,6 @@ import org.apache.calcite.sql.util.SqlShuttle;
 final class DialectRewrites {
   private DialectRewrites() {}
 
-  static SqlNode nullableKeyEquality(Dialect dialect, SqlNode left, SqlNode right) {
-    if (dialect.supportsNative(SqlFeature.NULL_SAFE_EQUALITY)) {
-      return dialect.nullSafeEquals(left, right);
-    }
-    SqlNode bothNull =
-        SqlStdOperatorTable.AND.createCall(
-            POS,
-            SqlStdOperatorTable.IS_NULL.createCall(POS, left),
-            SqlStdOperatorTable.IS_NULL.createCall(POS, right));
-    return SqlStdOperatorTable.COALESCE.createCall(
-        POS, SqlStdOperatorTable.EQUALS.createCall(POS, left, right), bothNull);
-  }
-
   static void sort(
       Dialect dialect, SqlNodeList keys, SqlNode key, boolean descending, Boolean nullsFirst) {
     if (dialect.supportsNative(SqlFeature.EXPLICIT_NULL_ORDERING)) {
