@@ -9,6 +9,7 @@ import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.JoinS
 import com.google.common.collect.ImmutableList;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,10 +19,23 @@ import javax.annotation.Nullable;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
+import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.SqlNodeList;
 
 /** Distinct join keys and grouping fields supplied by one first-hop subtree. */
 public final class DimensionLookup {
+  private static final Set<SqlKind> BOOLEAN_TESTS =
+      EnumSet.of(
+          SqlKind.AND,
+          SqlKind.OR,
+          SqlKind.NOT,
+          SqlKind.IS_NULL,
+          SqlKind.IS_NOT_NULL,
+          SqlKind.IN,
+          SqlKind.NOT_IN,
+          SqlKind.BETWEEN);
+
   private final List<JoinStep> steps;
   private final List<DimensionValue> dimensions;
   private final boolean evaluatesFilter;
@@ -55,23 +69,28 @@ public final class DimensionLookup {
   }
 
   static List<DimensionLookup> plan(
-      String home,
       List<JoinStep> joins,
       List<DimensionValue> dimensions,
-      @Nullable BoundExpression filter) {
+      @Nullable BoundExpression joinedFilter) {
     Map<String, List<JoinStep>> subtrees = new LinkedHashMap<>();
     Map<String, String> roots = new LinkedHashMap<>();
     for (JoinStep step : joins) {
       String root = roots.get(step.getParentAlias());
+      SqlNode condition = step.getCondition().getPhysical();
       if (root == null) {
-        if (!keyEqualities(
-            step.getCondition().getPhysical(), step.getParentAlias(), step.getAlias())) {
+        if (!keyEqualities(condition, step.getParentAlias(), step.getAlias())) {
           return Collections.emptyList();
         }
         root = step.getAlias();
         subtrees.put(root, new ArrayList<>());
-      } else if (!"LEFT".equals(step.getJoinType())) {
-        return Collections.emptyList();
+      } else {
+        JoinStep first = subtrees.get(root).get(0);
+        // When the first LEFT JOIN misses, later steps still see a NULL-extended parent.
+        if (!"LEFT".equals(step.getJoinType())
+            || ("LEFT".equals(first.getJoinType())
+                && !rejectsMissingParent(condition, step.getParentAlias()))) {
+          return Collections.emptyList();
+        }
       }
       roots.put(step.getAlias(), root);
       subtrees.get(root).add(step);
@@ -92,20 +111,21 @@ public final class DimensionLookup {
       }
     }
     String filterRoot = null;
-    if (filter != null
-        && filter.getDatasets().stream().anyMatch(dataset -> !dataset.equals(home))) {
-      if (!BoundExpression.deterministic(filter.getPhysical())) {
-        return Collections.emptyList();
-      }
+    if (joinedFilter != null) {
+      SqlNode predicate = joinedFilter.getPhysical();
       Set<String> inputs = new LinkedHashSet<>();
-      for (List<String> field : BoundExpression.columns(filter.getPhysical())) {
+      for (List<String> field : BoundExpression.columns(predicate)) {
         String root = roots.get(field.get(0));
         inputs.add(root);
         if (root != null && !projected.contains(field)) {
           filterRoot = root;
         }
       }
-      if (filterRoot != null && inputs.size() != 1) {
+      boolean canFilter =
+          filterRoot == null
+              ? stableAfterDistinct(predicate, roots.keySet())
+              : inputs.size() == 1 && safeOnUnmatchedKeys(predicate);
+      if (!canFilter) {
         return Collections.emptyList();
       }
     }
@@ -119,6 +139,69 @@ public final class DimensionLookup {
               root.equals(filterRoot)));
     }
     return ImmutableList.copyOf(result);
+  }
+
+  // DISTINCT can merge equal instants with different local dates. Comparisons of the original
+  // values still agree, but a CAST or other computation on a joined field may distinguish them.
+  private static boolean stableAfterDistinct(SqlNode node, Set<String> joinedAliases) {
+    if (node instanceof SqlNodeList) {
+      return ((SqlNodeList) node)
+          .getList().stream().allMatch(n -> stableAfterDistinct(n, joinedAliases));
+    }
+    if (!(node instanceof SqlCall)) {
+      return true;
+    }
+    SqlCall call = (SqlCall) node;
+    SqlKind kind = call.getKind();
+    if (SqlKind.BINARY_COMPARISON.contains(kind) || BOOLEAN_TESTS.contains(kind)) {
+      return call.getOperandList().stream().allMatch(n -> stableAfterDistinct(n, joinedAliases));
+    }
+    return BoundExpression.columns(call).stream()
+        .noneMatch(field -> joinedAliases.contains(field.get(0)));
+  }
+
+  // The lookup evaluates its predicate even for dimension keys that no fact references.
+  private static boolean safeOnUnmatchedKeys(SqlNode node) {
+    if (node instanceof SqlIdentifier || node instanceof SqlLiteral) {
+      return true;
+    }
+    if (!(node instanceof SqlCall)) {
+      return false;
+    }
+    SqlCall call = (SqlCall) node;
+    switch (call.getKind()) {
+      case AND:
+      case OR:
+      case NOT:
+        return call.getOperandList().stream().allMatch(DimensionLookup::safeOnUnmatchedKeys);
+      case IS_NULL:
+      case IS_NOT_NULL:
+        return call.operand(0) instanceof SqlIdentifier;
+      case EQUALS:
+      case NOT_EQUALS:
+      case LESS_THAN:
+      case LESS_THAN_OR_EQUAL:
+      case GREATER_THAN:
+      case GREATER_THAN_OR_EQUAL:
+        return (call.operand(0) instanceof SqlIdentifier && call.operand(1) instanceof SqlLiteral)
+            || (call.operand(1) instanceof SqlIdentifier && call.operand(0) instanceof SqlLiteral);
+      default:
+        return false;
+    }
+  }
+
+  /** A required equality on a parent column prevents a NULL-extended row from matching. */
+  private static boolean rejectsMissingParent(SqlNode node, String parent) {
+    if (!(node instanceof SqlCall)) {
+      return false;
+    }
+    SqlCall call = (SqlCall) node;
+    if (call.getKind() == SqlKind.AND) {
+      return rejectsMissingParent(call.operand(0), parent)
+          || rejectsMissingParent(call.operand(1), parent);
+    }
+    return call.getKind() == SqlKind.EQUALS
+        && (columnOf(call.operand(0), parent) || columnOf(call.operand(1), parent));
   }
 
   /** Whether a relationship compares only ordinary columns from its parent and child. */

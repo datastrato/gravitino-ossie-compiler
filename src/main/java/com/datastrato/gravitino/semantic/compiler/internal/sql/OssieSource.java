@@ -40,7 +40,7 @@ final class OssieSource {
       names.add(name);
       next = parts.end();
       if (next == text.length()) {
-        return new SqlIdentifier(names, SqlParserPos.ZERO);
+        return new SqlIdentifier(names, SqlParserPos.QUOTED_ZERO);
       }
       if (text.charAt(next++) != '.') {
         break;

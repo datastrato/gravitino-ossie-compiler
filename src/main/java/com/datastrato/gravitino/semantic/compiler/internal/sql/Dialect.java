@@ -55,8 +55,29 @@ public interface Dialect {
       }
       return table;
     }
+    return parseInlineQuery(source);
+  }
+
+  /**
+   * Parses a dataset's inline query using this dialect's syntax.
+   *
+   * @param source SQL text after named tables have been handled
+   * @return a single read-only query
+   */
+  default SqlNode parseInlineQuery(String source) {
     SqlParser.Config config =
         SqlParser.config().withUnquotedCasing(Casing.UNCHANGED).withQuotedCasing(Casing.UNCHANGED);
+    return parseReadOnlyQuery(source, config);
+  }
+
+  /**
+   * Parses one complete statement and validates its kind before using it as a dataset source.
+   *
+   * @param source inline SQL text
+   * @param config parser configuration for the source dialect
+   * @return the parsed query
+   */
+  static SqlNode parseReadOnlyQuery(String source, SqlParser.Config config) {
     try {
       SqlNode statement = SqlParser.create(source, config).parseStmt();
       if (!statement.isA(SqlKind.QUERY)) {

@@ -4,6 +4,7 @@ jackson = "2.15.2"
 junit = "5.8.1"
 
 [libraries]
+antlr-runtime = { module = "org.antlr:antlr4-runtime", version = "4.13.2" }
 calcite-core = { module = "org.apache.calcite:calcite-core", version = "1.40.0" }
 guava = { module = "com.google.guava:guava", version = "32.1.3-jre" }
 jackson-annotations = { module = "com.fasterxml.jackson.core:jackson-annotations", version.ref = "jackson" }
@@ -12,3 +13,5 @@ jackson-yaml = { module = "com.fasterxml.jackson.dataformat:jackson-dataformat-y
 jsr305 = { module = "com.google.code.findbugs:jsr305", version = "3.0.2" }
 junit-jupiter-api = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "junit" }
 junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "junit" }
+trino-grammar = { module = "io.trino:trino-grammar", version = "478" }
+trino-parser = { module = "io.trino:trino-parser", version = "435" }
