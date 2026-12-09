@@ -611,7 +611,7 @@ Both paths supply the same bound join, grouping key, and measure to the shared l
 The compiler builds an [Apache Calcite](https://calcite.apache.org/) SQL tree directly from the relational plan, bypassing Calcite validation and optimization. An internal dialect interface parses model and query expressions and renders the target SQL, including identifiers, dates, typed NULLs, and exact decimals.
 
 ```java
-enum SqlFeature { NULL_SAFE_EQUALITY, EXPLICIT_NULL_ORDERING, AGGREGATE_FILTER }
+enum SqlFeature { EXPLICIT_NULL_ORDERING, AGGREGATE_FILTER }
 
 interface Dialect {
   String name();
@@ -625,9 +625,10 @@ The shared SQL generator uses the native form when the adapter supports it, incl
 
 | Operation | SQL generation |
 | --- | --- |
-| NULL-safe equality | Model relationship joins compare each pair of key fields with `=`, so a NULL home key never matches a NULL dimension key. Phase 1 needs no null-safe comparison: branches combine with `GROUP BY`, which treats NULL values as equal. The interface keeps the feature for plans that compare nullable keys directly, such as `IS NOT DISTINCT FROM` on Trino or `<=>` on Spark. |
 | Explicit NULL ordering | For `k ASC NULLS LAST`, a dialect without explicit NULL placement can sort by `CASE WHEN k IS NULL THEN 1 ELSE 0 END, k ASC`. |
 | Aggregate `FILTER` | For `SUM(x) FILTER (WHERE p)`, `SUM(CASE WHEN p THEN x END)` preserves the result, including NULL when no row passes. The same substitution adds a NULL element to `array_agg(x)` for each excluded row. Rewriting a model-declared aggregate requires an equivalent rule for that function. |
+
+Model relationship joins compare each pair of key fields with `=`, so a NULL home key never matches a NULL dimension key. The generated SQL needs no null-safe comparison: branches combine with `GROUP BY`, which treats NULL values as equal.
 
 Query values are rendered as literals through the dialect, never by joining strings. Filters, aggregates, the combination, and the final projection stay at the stages the plan defines.
 

@@ -361,10 +361,6 @@ public final class TrinoDialect implements Dialect {
     return "\"" + identifier.replace("\"", "\"\"") + "\"";
   }
 
-  @Override
-  public SqlNode nullSafeEquals(SqlNode left, SqlNode right) {
-    return SqlStdOperatorTable.IS_NOT_DISTINCT_FROM.createCall(POS, left, right);
-  }
 
   @Override
   public SqlNode sortKey(SqlNode key, boolean descending, @Nullable Boolean nullsFirst) {

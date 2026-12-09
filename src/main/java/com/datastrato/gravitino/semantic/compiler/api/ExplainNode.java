@@ -20,8 +20,6 @@ public abstract class ExplainNode {
     JOIN,
     /** Distinct dimension keys and grouping fields for one first-hop relationship. */
     DIMENSION_LOOKUP,
-    /** The deduplicated join-key relation that counts each home row once. */
-    KEY_RELATION,
     /** Each original home row contributes once per projected dimension tuple. */
     ROW_DEDUPLICATION,
     /** The row filter applied before aggregation. */
@@ -218,27 +216,6 @@ public abstract class ExplainNode {
      */
     public List<String> getGroupingFields() {
       return groupingFields;
-    }
-  }
-
-  /** The deduplicated join-key relation that counts each home row once per group. */
-  public static final class KeyRelation extends ExplainNode {
-    private final List<String> fields;
-
-    /**
-     * @param fields home join fields the relation is keyed on
-     * @param input previous step
-     */
-    public KeyRelation(List<String> fields, ExplainNode input) {
-      super(Type.KEY_RELATION, Collections.singletonList(input));
-      this.fields = immutable(fields);
-    }
-
-    /**
-     * @return home join fields
-     */
-    public List<String> getFields() {
-      return fields;
     }
   }
 

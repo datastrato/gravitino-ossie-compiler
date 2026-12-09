@@ -56,11 +56,6 @@ public final class SparkDialect implements Dialect {
     return "`" + identifier.replace("`", "``") + "`";
   }
 
-  @Override
-  public SqlNode nullSafeEquals(SqlNode left, SqlNode right) {
-    // Spark accepts the standard null-safe equality operator, rendered as `<=>`.
-    return SqlStdOperatorTable.IS_NOT_DISTINCT_FROM.createCall(POS, left, right);
-  }
 
   @Override
   public SqlNode sortKey(SqlNode key, boolean descending, @Nullable Boolean nullsFirst) {

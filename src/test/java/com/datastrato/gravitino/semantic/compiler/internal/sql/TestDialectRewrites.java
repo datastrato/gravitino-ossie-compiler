@@ -16,10 +16,8 @@ class TestDialectRewrites {
   private final Dialect dialect = new RestrictedTrinoDialect();
 
   @Test
-  void nullableJoinAndDescendingNullPlacement() {
+  void descendingNullPlacement() {
     SqlNode key = dialect.parseExpression("k", "test");
-    String equality = dialect.render(DialectRewrites.nullableKeyEquality(dialect, key, key));
-    assertTrue(equality.contains("COALESCE") && equality.contains("IS NULL"), equality);
     SqlNodeList sort = new SqlNodeList(POS);
     DialectRewrites.sort(dialect, sort, key, true, null);
     assertTrue(dialect.render(sort.get(0)).contains("THEN 0 ELSE 1"), dialect.render(sort.get(0)));

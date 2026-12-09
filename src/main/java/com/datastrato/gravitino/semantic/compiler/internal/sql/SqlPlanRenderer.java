@@ -63,7 +63,7 @@ public final class SqlPlanRenderer {
   private final Function<String, SqlNode> sources;
 
   /**
-   * @param dialect target dialect supplying NULL-safe equality and sort keys
+   * @param dialect target dialect supplying sort keyss
    */
   public SqlPlanRenderer(Dialect dialect) {
     this(dialect, Collections.emptyMap());

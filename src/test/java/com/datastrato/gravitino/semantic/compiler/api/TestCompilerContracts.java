@@ -203,7 +203,7 @@ class TestCompilerContracts {
             new ExplainNode.Aggregate(
                 List.of("orders.total_revenue"),
                 List.of("region"),
-                new ExplainNode.KeyRelation(
+                new ExplainNode.RowDeduplication(
                     List.of("orders.customer_id"),
                     new ExplainNode.Join(
                         "orders_to_customers",
@@ -231,7 +231,7 @@ class TestCompilerContracts {
     assertEquals("orders", ((ExplainNode.Branch) combine.getInputs().get(0)).getHomeDataset());
     assertEquals(
         List.of("orders.customer_id"),
-        ((ExplainNode.KeyRelation)
+        ((ExplainNode.RowDeduplication)
                 ((ExplainNode.Aggregate) orders.getInputs().get(0)).getInputs().get(0))
             .getFields());
     assertEquals("sales", explanation.getModel());
