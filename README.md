@@ -5,10 +5,12 @@
 # Ossie Semantic Query Compiler
 
 The compiler turns an [Apache Ossie](https://github.com/apache/ossie) semantic model and a
-Layer 3 query into one SQL statement for a target engine. A query names dimensions, metrics and
-an optional filter. The compiler derives the joins from the model's relationships, counts each
-fact row once per group even when the data violates a declared cardinality, and combines metrics
-from several fact datasets. It never executes SQL.
+[Layer 3](https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/spec_layers.md#layer-3--wide-table-query-interface)
+(wide-table) query into one SQL statement for a target engine. Ossie defines four layers: the model,
+relational queries over it, wide-table queries, and an ontology. A Layer 3 query names dimensions,
+metrics and an optional filter. The compiler derives the joins from the model's relationships,
+counts each fact row once per group even when the data violates a declared cardinality, and combines
+metrics from several fact datasets. It never executes SQL.
 
 The compiler is available as a Java library and a command-line tool.
 
