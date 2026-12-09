@@ -3,6 +3,8 @@
  */
 package com.datastrato.gravitino.semantic.compiler.internal.sql.trino;
 
+import static com.datastrato.gravitino.semantic.compiler.internal.TestModels.longLiteralBodies;
+import static com.datastrato.gravitino.semantic.compiler.internal.TestModels.longSqlTrivia;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -296,7 +298,7 @@ class TestTrinoDialect {
 
   @Test
   void rewritesVeryLongLiteralsWithoutOverflowingTheStack() {
-    for (String body : List.of("a".repeat(100_000), "''".repeat(50_000), " ".repeat(100_000))) {
+    for (String body : longLiteralBodies()) {
       String literal = "'" + body + "'";
       String text = "ROW(" + literal + ", t AT TIME ZONE 'UTC', date_diff('day', a, b))";
       assertTrinoRoundTrip(text);
@@ -309,8 +311,7 @@ class TestTrinoDialect {
                 TrinoDialect.INSTANCE.parseExpression(
                     "ROW(\"" + "a".repeat(100_000) + "\", DECIMAL '1')", "test"));
     assertTrue(error.getMessage().contains("Length of identifier"), error.getMessage());
-    String comments = " /* c */".repeat(20_000);
-    assertTrinoRoundTrip("t AT" + comments + " TIME ZONE 'UTC'");
+    assertTrinoRoundTrip("t AT" + longSqlTrivia() + " TIME ZONE 'UTC'");
   }
 
   @Test

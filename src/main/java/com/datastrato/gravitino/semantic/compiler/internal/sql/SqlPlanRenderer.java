@@ -21,12 +21,14 @@ import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.Windo
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import javax.annotation.Nullable;
 import org.apache.calcite.sql.JoinConditionType;
 import org.apache.calcite.sql.JoinType;
@@ -58,7 +60,7 @@ public final class SqlPlanRenderer {
   private static final String KEY_RELATION_ALIAS = "kr";
 
   private final Dialect dialect;
-  private final Map<String, String> sources;
+  private final Function<String, SqlNode> sources;
 
   /**
    * @param dialect target dialect supplying NULL-safe equality and sort keys
@@ -74,6 +76,19 @@ public final class SqlPlanRenderer {
    * @param sources declared source text indexed by dataset name
    */
   public SqlPlanRenderer(Dialect dialect, Map<String, String> sources) {
+    this(
+        dialect,
+        dataset ->
+            sources.containsKey(dataset)
+                ? dialect.parseSource(sources.get(dataset))
+                : identifier(dataset));
+  }
+
+  /**
+   * @param dialect target SQL dialect
+   * @param sources bound source trees by dataset name
+   */
+  public SqlPlanRenderer(Dialect dialect, Function<String, SqlNode> sources) {
     this.dialect = dialect;
     this.sources = sources;
   }
@@ -88,26 +103,41 @@ public final class SqlPlanRenderer {
     SqlNode combined = plan.getBranches().isEmpty() ? null : combine(plan);
     String dimensionSource =
         plan.getBranches().size() == 1 ? branchAlias(plan.getBranches().get(0)) : KEYS_QUERY;
+    Map<String, String> reused = repeatedMetricOutputs(plan);
     SqlNodeList selectList = new SqlNodeList(POS);
+    List<SqlNode> values = new ArrayList<>();
     for (String output : plan.getOutputs()) {
-      BoundExpression metric = metricExpression(plan, output);
-      BoundExpression window = windowExpression(plan, output);
-      if (metric != null) {
-        selectList.add(
-            SqlStdOperatorTable.AS.createCall(POS, metric.getPhysical(), identifier(output)));
-      } else if (window != null) {
-        selectList.add(
-            SqlStdOperatorTable.AS.createCall(POS, window.getPhysical(), identifier(output)));
-      } else {
-        selectList.add(identifier(dimensionSource, output));
+      String label = plan.outputNames().label(output);
+      BoundExpression expression = metricExpression(plan, output);
+      if (expression == null) {
+        expression = windowExpression(plan, output);
       }
+      SqlNode value =
+          expression == null ? identifier(dimensionSource, output) : expression.getPhysical();
+      if (reused.isEmpty()) {
+        selectList.add(expression == null && output.equals(label) ? value : aliased(value, label));
+      } else {
+        if (!reused.containsKey(output)) {
+          values.add(aliased(value, output));
+        }
+        selectList.add(aliased(identifier("_result", reused.getOrDefault(output, output)), label));
+      }
+    }
+    if (!reused.isEmpty()) {
+      combined = BoundRelation.of(combined).select(values, null, null, false).as("_result").sql();
     }
     SqlNodeList orderBy = new SqlNodeList(POS);
     for (SortKey key : plan.getSorts()) {
       boolean descending =
           key.getDirection() != null && key.getDirection().equalsIgnoreCase("DESC");
       Boolean nullsFirst = key.getNulls() == null ? null : key.getNulls().equalsIgnoreCase("FIRST");
-      DialectRewrites.sort(dialect, orderBy, identifier(key.getOutput()), descending, nullsFirst);
+      String output = key.getOutput();
+      SqlNode sort =
+          plan.outputNames().requiresOrdinal(output)
+              ? SqlLiteral.createExactNumeric(
+                  Integer.toString(plan.getOutputs().indexOf(output) + 1), POS)
+              : identifier(plan.outputNames().label(output));
+      DialectRewrites.sort(dialect, orderBy, sort, descending, nullsFirst);
     }
     return DialectRewrites.aggregates(
         dialect,
@@ -129,6 +159,20 @@ public final class SqlPlanRenderer {
                 ? null
                 : SqlLiteral.createExactNumeric(plan.getLimit().toString(), POS),
             null));
+  }
+
+  // A second output alias for the same metric reads the first evaluation of a volatile formula.
+  private static Map<String, String> repeatedMetricOutputs(SemanticPlan plan) {
+    Map<BoundExpression, String> first = new IdentityHashMap<>();
+    Map<String, String> reused = new LinkedHashMap<>();
+    for (MetricValue metric : plan.getMetrics()) {
+      BoundExpression value = metric.getExpression();
+      String previous = first.putIfAbsent(value, metric.getOutput());
+      if (previous != null && !BoundExpression.deterministic(value.getPhysical())) {
+        reused.put(metric.getOutput(), previous);
+      }
+    }
+    return reused;
   }
 
   private SqlNode combine(SemanticPlan plan) {
@@ -528,17 +572,11 @@ public final class SqlPlanRenderer {
   }
 
   private BoundRelation source(String dataset) {
-    return BoundRelation.of(sourceNode(dataset)).as(dataset);
-  }
-
-  private SqlNode sourceNode(String dataset) {
-    return sources.containsKey(dataset)
-        ? dialect.parseSource(sources.get(dataset))
-        : identifier(dataset);
+    return BoundRelation.of(sources.apply(dataset)).as(dataset);
   }
 
   private BoundRelation source(JoinStep step) {
-    BoundRelation rows = BoundRelation.of(sourceNode(step.getToDataset())).as(step.getAlias());
+    BoundRelation rows = BoundRelation.of(sources.apply(step.getToDataset())).as(step.getAlias());
     return step.getSourceProjection().isEmpty()
         ? rows
         : rows.select(step.getSourceProjection(), null, null, false).as(step.getAlias());

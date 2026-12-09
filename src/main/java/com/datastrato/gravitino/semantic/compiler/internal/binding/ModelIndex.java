@@ -19,6 +19,9 @@ import javax.annotation.Nullable;
 /** Indexed view of a model snapshot: datasets, fields, relationships, and metrics by name. */
 public final class ModelIndex {
   private final OssieModel model;
+  private final Map<String, String> datasetSpellings = new LinkedHashMap<>();
+  private final Map<String, String> relationshipSpellings = new LinkedHashMap<>();
+  private final Map<String, String> metricSpellings = new LinkedHashMap<>();
   private final Map<String, String> sources = new LinkedHashMap<>();
   private final Map<String, Dataset> datasets = new LinkedHashMap<>();
   private final Map<String, Map<String, Member>> fields = new LinkedHashMap<>();
@@ -35,6 +38,9 @@ public final class ModelIndex {
   public ModelIndex(OssieModel model) {
     this.model = model;
     build();
+    indexSpellings(datasets, datasetSpellings);
+    indexSpellings(relationships, relationshipSpellings);
+    indexSpellings(modelMetrics, metricSpellings);
   }
 
   /**
@@ -176,6 +182,63 @@ public final class ModelIndex {
    */
   public List<Relationship> outgoing(String dataset) {
     return Collections.unmodifiableList(outgoing.getOrDefault(dataset, ImmutableList.of()));
+  }
+
+  // Declarations and relationship endpoints retain their exact spelling. Query names also
+  // have a folded index; an exact spelling can disambiguate case-distinct declarations.
+  private static void indexSpellings(Map<String, ?> declarations, Map<String, String> index) {
+    for (String name : declarations.keySet()) {
+      String key = Identifiers.normalize(name);
+      index.put(key, index.containsKey(key) ? null : name);
+    }
+  }
+
+  @Nullable
+  private static String resolveName(String ref, Map<String, ?> exact, Map<String, String> folded) {
+    if (exact.containsKey(ref)) {
+      return ref;
+    }
+    String key = Identifiers.normalize(ref);
+    // A literal dot in a declared name requires delimiters to identify one member.
+    if (ref.startsWith("\"")
+        && (folded.containsKey(key) || key.indexOf('.') >= 0)
+        && exact.containsKey(key)) {
+      return key;
+    }
+    return folded.get(key);
+  }
+
+  /**
+   * Resolves a dataset reference in a query to its declared spelling.
+   *
+   * @param ref identifier as written in the query
+   * @return the declared dataset name, or null
+   */
+  @Nullable
+  public String queryDataset(String ref) {
+    return resolveName(ref, datasets, datasetSpellings);
+  }
+
+  /**
+   * Resolves a relationship selector to its declared spelling.
+   *
+   * @param ref identifier as written in the query
+   * @return the declared relationship name, or null
+   */
+  @Nullable
+  public String queryRelationship(String ref) {
+    return ref == null ? null : resolveName(ref, relationships, relationshipSpellings);
+  }
+
+  /**
+   * Resolves a model-scoped metric reference in a query.
+   *
+   * @param ref identifier as written in the query
+   * @return the metric declaration, or null
+   */
+  @Nullable
+  public Member queryMetric(String ref) {
+    return modelMetrics.get(resolveName(ref, modelMetrics, metricSpellings));
   }
 
   private static CompilerFailure duplicate(String kind, String member, String declarationPath) {

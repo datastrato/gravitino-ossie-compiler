@@ -10,6 +10,10 @@ import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteExpressions;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.io.Resources;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import javax.annotation.Nullable;
@@ -17,13 +21,19 @@ import org.apache.calcite.avatica.util.Casing;
 import org.apache.calcite.avatica.util.Quoting;
 import org.apache.calcite.rel.type.RelDataTypeSystem;
 import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlFunctionCategory;
+import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlIntervalQualifier;
 import org.apache.calcite.sql.SqlKind;
+import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.SqlNodeList;
+import org.apache.calcite.sql.SqlUnresolvedFunction;
 import org.apache.calcite.sql.SqlWriter;
 import org.apache.calcite.sql.dialect.AnsiSqlDialect;
 import org.apache.calcite.sql.dialect.TrinoSqlDialect;
 import org.apache.calcite.sql.fun.SqlBetweenOperator;
+import org.apache.calcite.sql.fun.SqlCase;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParser;
 import org.apache.calcite.sql.parser.impl.SqlParserImpl;
@@ -32,6 +42,90 @@ import org.apache.calcite.sql.validate.SqlDelegatingConformance;
 
 /** Built-in Trino expression and rendering support. */
 public final class TrinoDialect implements Dialect {
+  private static final Set<String> NATIVE_SCALARS = nativeScalarNames();
+
+  private static Set<String> nativeScalarNames() {
+    ImmutableSet.Builder<String> names = ImmutableSet.builder();
+    try {
+      for (String name :
+          Resources.readLines(
+              Resources.getResource(TrinoDialect.class, "scalar-functions-478.txt"),
+              StandardCharsets.UTF_8)) {
+        if (!name.startsWith("#")) {
+          names.add(name);
+        }
+      }
+    } catch (IOException e) {
+      throw new ExceptionInInitializerError(e);
+    }
+    return names.build();
+  }
+
+  private static final Set<String> SAMPLING_FUNCTIONS =
+      ImmutableSet.of("RAND", "RANDOM", "SHUFFLE", "UUID", "OBJECTID");
+  // Unqualified scalar forms that do not appear in SHOW FUNCTIONS.
+  private static final Set<String> SCALAR_FORMS =
+      ImmutableSet.of("COALESCE", "FORMAT", "IF", "NULLIF", "TRUNC", "TRY");
+
+  // Unqualified aggregate functions published by SHOW FUNCTIONS in the Trino 478 image.
+  private static final Set<String> AGGREGATES =
+      ImmutableSet.of(
+          "ANY_VALUE",
+          "APPROX_DISTINCT",
+          "APPROX_MOST_FREQUENT",
+          "APPROX_PERCENTILE",
+          "APPROX_SET",
+          "ARBITRARY",
+          "ARRAY_AGG",
+          "AVG",
+          "BITWISE_AND_AGG",
+          "BITWISE_OR_AGG",
+          "BITWISE_XOR_AGG",
+          "BOOL_AND",
+          "BOOL_OR",
+          "CHECKSUM",
+          "CONVEX_HULL_AGG",
+          "CORR",
+          "COUNT",
+          "COUNT_IF",
+          "COVAR_POP",
+          "COVAR_SAMP",
+          "EVALUATE_CLASSIFIER_PREDICTIONS",
+          "EVERY",
+          "GEOMETRIC_MEAN",
+          "GEOMETRY_UNION_AGG",
+          "HISTOGRAM",
+          "KURTOSIS",
+          "LEARN_CLASSIFIER",
+          "LEARN_LIBSVM_CLASSIFIER",
+          "LEARN_LIBSVM_REGRESSOR",
+          "LEARN_REGRESSOR",
+          "LISTAGG",
+          "MAKE_SET_DIGEST",
+          "MAP_AGG",
+          "MAP_UNION",
+          "MAX",
+          "MAX_BY",
+          "MERGE",
+          "MERGE_SET_DIGEST",
+          "MIN",
+          "MIN_BY",
+          "MULTIMAP_AGG",
+          "NUMERIC_HISTOGRAM",
+          "QDIGEST_AGG",
+          "REDUCE_AGG",
+          "REGR_INTERCEPT",
+          "REGR_SLOPE",
+          "SKEWNESS",
+          "SPATIAL_PARTITIONING",
+          "STDDEV",
+          "STDDEV_POP",
+          "STDDEV_SAMP",
+          "SUM",
+          "TDIGEST_AGG",
+          "VARIANCE",
+          "VAR_POP",
+          "VAR_SAMP");
   // Calcite treats these Trino EXTRACT fields as user-defined time-frame identifiers.
   private static final Set<String> EXTRACT_FIELDS =
       ImmutableSet.of(
@@ -161,6 +255,80 @@ public final class TrinoDialect implements Dialect {
   public static final TrinoDialect INSTANCE = new TrinoDialect();
 
   private TrinoDialect() {}
+
+  @Override
+  public boolean isBuiltInNamespace(SqlIdentifier name) {
+    return name.isSimple()
+        || (name.names.size() == 3
+            && name.names.get(0).equalsIgnoreCase("system")
+            && name.names.get(1).equalsIgnoreCase("builtin"));
+  }
+
+  @Override
+  public boolean isBuiltInScalar(SqlIdentifier name) {
+    String function = name.names.get(name.names.size() - 1).toUpperCase(Locale.ROOT);
+    return isBuiltInNamespace(name) && nativeScalar(name, function);
+  }
+
+  private static boolean nativeScalar(SqlIdentifier name, String function) {
+    return NATIVE_SCALARS.contains(function)
+        || (name.isSimple() && SCALAR_FORMS.contains(function));
+  }
+
+  @Override
+  public boolean isVolatileFunction(SqlCall call) {
+    SqlIdentifier name = call.getOperator().getNameAsId();
+    String function = name.names.get(name.names.size() - 1).toUpperCase(Locale.ROOT);
+    if (isBuiltInNamespace(name)) {
+      if (SAMPLING_FUNCTIONS.contains(function)) {
+        // Only the zero-argument OBJECTID overload is non-deterministic.
+        return !function.equals("OBJECTID") || call.operandCount() == 0;
+      }
+      if (nativeScalar(name, function)) {
+        return false;
+      }
+    }
+    // A field can call a deployment UDF without declaring its kind. In particular, a two-part
+    // function name depends on the current catalog. Its determinism is unknown at compile time.
+    return call.getOperator() instanceof SqlUnresolvedFunction;
+  }
+
+  @Override
+  public SqlNode failedSample(SqlCall call, List<SqlNode> inputs) {
+    String function = call.getOperator().getName();
+    String message = "Error evaluating sampled " + function + " expression";
+    if (function.equalsIgnoreCase("rand") || function.equalsIgnoreCase("random")) {
+      message =
+          call.operandCount() == 1
+              ? "bound must be positive"
+              : "start value must be less than stop value";
+    }
+    SqlNode detail = SqlLiteral.createCharString(message, POS);
+    for (SqlNode input : inputs) {
+      // If an input conversion failed, evaluating the same deterministic input reports its
+      // original Trino error. A volatile argument is never evaluated a second time.
+      detail =
+          SqlCase.createSwitched(
+              POS,
+              null,
+              SqlNodeList.of(SqlStdOperatorTable.IS_NULL.createCall(POS, input)),
+              SqlNodeList.of(
+                  SqlLiteral.createCharString("Error evaluating input to " + function, POS)),
+              detail);
+    }
+    // Trino's INVALID_FUNCTION_ARGUMENT is caught by the enclosing native TRY, if present.
+    // This expression has the unknown type, so CASE coerces it to the field's actual type.
+    SqlUnresolvedFunction fail =
+        new SqlUnresolvedFunction(
+            new SqlIdentifier("fail", POS), null, null, null, null, SqlFunctionCategory.SYSTEM);
+    return fail.createCall(POS, SqlLiteral.createExactNumeric("7", POS), detail);
+  }
+
+  @Override
+  public boolean isBuiltInAggregate(SqlIdentifier name) {
+    return isBuiltInNamespace(name)
+        && AGGREGATES.contains(name.names.get(name.names.size() - 1).toUpperCase(Locale.ROOT));
+  }
 
   @Override
   public String name() {

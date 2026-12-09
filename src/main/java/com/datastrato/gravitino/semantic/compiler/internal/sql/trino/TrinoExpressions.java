@@ -3,6 +3,11 @@
  */
 package com.datastrato.gravitino.semantic.compiler.internal.sql.trino;
 
+import static com.datastrato.gravitino.semantic.compiler.internal.sql.SqlTokenPatterns.COMMENT;
+import static com.datastrato.gravitino.semantic.compiler.internal.sql.SqlTokenPatterns.DOUBLE_QUOTED;
+import static com.datastrato.gravitino.semantic.compiler.internal.sql.SqlTokenPatterns.STRING;
+import static com.datastrato.gravitino.semantic.compiler.internal.sql.SqlTokenPatterns.TRIVIA;
+
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
 import com.google.common.base.CharMatcher;
 import java.math.BigDecimal;
@@ -31,12 +36,7 @@ import org.apache.calcite.sql.util.SqlShuttle;
 
 /** Preserves native Trino expressions when binding them through Calcite. */
 final class TrinoExpressions {
-  private static final String STRING = "'(?:[^']++|'')*+'";
-  // Possessive repetition keeps long literals from recursing once per character.
-  private static final String DOUBLE_QUOTED = "\"(?:[^\"]++|\"\")*+\"";
-  private static final String COMMENT = "--[^\\r\\n]*|/\\*[\\s\\S]*?\\*/";
   private static final String QUOTED_OR_COMMENT = String.join("|", STRING, DOUBLE_QUOTED, COMMENT);
-  private static final String TRIVIA = "(?:\\s++|" + COMMENT + ")*+";
   private static final Pattern UNICODE_STRINGS =
       Pattern.compile(
           "\\bU&(?<body>"
