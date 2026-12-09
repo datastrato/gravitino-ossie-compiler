@@ -5,10 +5,14 @@ package com.datastrato.gravitino.semantic.compiler.internal.sql.trino;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.datastrato.gravitino.semantic.compiler.api.OssieModel;
+import com.datastrato.gravitino.semantic.compiler.api.Result;
 import com.datastrato.gravitino.semantic.compiler.internal.binding.BoundExpression;
+import com.datastrato.gravitino.semantic.compiler.internal.binding.ModelIndex;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteExpressions;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder;
@@ -436,6 +440,41 @@ class TestTrinoDialect {
     assertTrinoRoundTrip("count(*) FILTER (WHERE cardinality(filter(xs, x -> x > 0)) > 0)");
     assertQueryRoundTrip("SELECT count(*) AS count, 'paid' AS filter FROM t");
     assertQueryRoundTrip("WITH filter(count) AS (SELECT 1) SELECT filter.count FROM filter");
+  }
+
+  @Test
+  void bindsQuotedAndUnquotedDateFieldsToDifferentPhysicalColumns() {
+    Result<OssieModel> model =
+        OssieModel.parse(
+            """
+            version: 0.3.0.dev0
+            name: sales
+            datasets:
+              - name: orders
+                source: sales.orders
+                fields:
+                  - name: date
+                    expression: {dialects: [{dialect: TRINO, expression: source.order_day}]}
+                  - name: '"date"'
+                    expression: {dialects: [{dialect: TRINO, expression: source.snapshot_day}]}
+            """);
+    assertTrue(model.isSuccess(), () -> model.getDiagnostics().toString());
+    ModelIndex index = new ModelIndex(model.getValue());
+    TrinoDialect dialect = TrinoDialect.INSTANCE;
+    SqlNode expression = dialect.parseExpression("ROW(orders.date, orders.\"date\")", "test");
+    SqlNode bound =
+        CalciteExpressions.mapIdentifiers(
+            expression,
+            id -> {
+              String name = id.names.get(1);
+              String spelling = id.isComponentQuoted(1) ? dialect.quoteIdentifier(name) : name;
+              OssieModel.Member field = index.field(id.names.get(0), spelling);
+              assertNotNull(field, spelling);
+              return dialect.parseExpression(field.expressions().get(0).expression(), "field");
+            });
+    assertEquals(
+        reference.createExpression("ROW(source.order_day, source.snapshot_day)"),
+        reference.createExpression(dialect.render(bound)));
   }
 
   @Test

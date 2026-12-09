@@ -179,7 +179,7 @@ final class TrinoExpressions {
             if (name.isSimple() && dateDiffMarker.equalsIgnoreCase(name.getSimple())) {
               return name.setName(0, name.getSimple().substring(prefixLength));
             }
-            return name;
+            return syntax == null ? name : syntax.restoreIdentifier(name);
           }
 
           @Override

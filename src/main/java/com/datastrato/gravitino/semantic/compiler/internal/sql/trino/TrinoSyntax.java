@@ -29,6 +29,7 @@ import org.antlr.v4.runtime.tree.ParseTree;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlCharStringLiteral;
 import org.apache.calcite.sql.SqlDataTypeSpec;
+import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
@@ -88,6 +89,7 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
   private final String location;
   private final Map<String, String> castTypes = new HashMap<>();
   private final Map<String, String> literalTypes = new HashMap<>();
+  private final Map<String, String> bareIdentifiers = new HashMap<>();
   private final Map<String, NativeCall> nativeCalls = new HashMap<>();
 
   private TrinoSyntax(CommonTokenStream tokens, String prefix, String errorCode, String location) {
@@ -278,6 +280,14 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
         || ctx.getParent() instanceof SqlBaseParser.ExtractContext) {
       return null;
     }
+    if (ctx.getParent() instanceof SqlBaseParser.ColumnReferenceContext
+        || ctx.getParent() instanceof SqlBaseParser.DereferenceContext) {
+      // Quoting a column here would turn an unquoted model reference into a case-sensitive one.
+      String marker = prefix + "column" + bareIdentifiers.size();
+      bareIdentifiers.put(marker, identifier);
+      edits.replace(ctx.start, marker);
+      return null;
+    }
     if (ctx.getParent() instanceof SqlBaseParser.QualifiedNameContext) {
       SqlBaseParser.QualifiedNameContext name =
           (SqlBaseParser.QualifiedNameContext) ctx.getParent();
@@ -291,6 +301,16 @@ final class TrinoSyntax extends SqlBaseBaseVisitor<Void> {
     }
     edits.replace(ctx.start, "\"" + identifier + "\"");
     return null;
+  }
+
+  SqlIdentifier restoreIdentifier(SqlIdentifier id) {
+    for (int i = 0; i < id.names.size(); i++) {
+      String name = bareIdentifiers.get(id.names.get(i));
+      if (name != null) {
+        id = id.setName(i, name);
+      }
+    }
+    return id;
   }
 
   @Override
