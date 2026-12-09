@@ -71,7 +71,7 @@ def trino_server(catalogs=None, docker_options=()):
             yield url
         finally:
             subprocess.run(
-                ["docker", "stop", container], check=True, stdout=subprocess.DEVNULL
+                ["docker", "stop", container], check=False, stdout=subprocess.DEVNULL
             )
 
 

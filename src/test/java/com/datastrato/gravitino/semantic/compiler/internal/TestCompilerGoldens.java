@@ -64,6 +64,12 @@ class TestCompilerGoldens {
                 ? TrinoDialect.INSTANCE
                 : new RestrictedTrinoDialect());
     JsonNode expected = c.errors.get(op);
+    String name = op.equals("compile") ? c.dialect + ".sql" : "plan.json";
+    Path snapshot = c.dir.resolve("expected").resolve(name);
+    if (expected != null) {
+      assertFalse(
+          Files.exists(snapshot), () -> "Unexpected snapshot for " + op + " error: " + snapshot);
+    }
     Result<?> result;
     if (loaded.isSuccess()) {
       SemanticQuery query;
@@ -112,14 +118,13 @@ class TestCompilerGoldens {
           ((CompiledQuery) result.getValue()).getSql(),
           c.id() + " and " + otherId);
     }
-    String name = op.equals("compile") ? c.dialect + ".sql" : "plan.json";
     String content =
         op.equals("compile")
             ? ((CompiledQuery) result.getValue()).getSql()
             : CompilerGoldenCases.JSON
                 .writerWithDefaultPrettyPrinter()
                 .writeValueAsString(result.getValue());
-    goldens.check(root.relativize(c.dir.resolve("expected").resolve(name)), content);
+    goldens.check(root.relativize(snapshot), content);
   }
 
   @Test
