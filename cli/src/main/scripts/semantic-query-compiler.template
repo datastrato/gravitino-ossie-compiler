@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Copyright 2026 Datastrato Inc.
+
+set -euo pipefail
+
+compiler_script="${BASH_SOURCE[0]}"
+while [[ -L "${compiler_script}" ]]; do
+  target="$(readlink "${compiler_script}")"
+  if [[ "${target}" = /* ]]; then
+    compiler_script="${target}"
+  else
+    compiler_script="$(dirname "${compiler_script}")/${target}"
+  fi
+done
+compiler_home="$(CDPATH= cd "$(dirname "${compiler_script}")/.." && pwd -P)"
+compiler_java="${JAVA_HOME:+${JAVA_HOME}/bin/}java"
+
+exec "${compiler_java}" -jar "${compiler_home}/lib/@CLI_JAR_NAME@" "$@"

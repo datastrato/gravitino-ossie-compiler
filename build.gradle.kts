@@ -7,19 +7,20 @@ plugins {
   `maven-publish`
 }
 
-group = "com.datastrato.gravitino"
+allprojects {
+  group = "com.datastrato.gravitino"
+
+  plugins.withType<JavaPlugin> {
+    extensions.configure<JavaPluginExtension> {
+      toolchain.languageVersion.set(JavaLanguageVersion.of(17))
+    }
+    tasks.named<JavaCompile>("compileJava") { options.release.set(8) }
+    tasks.withType<Test>().configureEach { useJUnitPlatform() }
+  }
+}
 
 java {
-  toolchain.languageVersion.set(JavaLanguageVersion.of(17))
   withSourcesJar()
-}
-
-tasks.compileJava {
-  options.release.set(8)
-}
-
-tasks.test {
-  useJUnitPlatform()
 }
 
 val trinoGrammarSources by configurations.creating {
