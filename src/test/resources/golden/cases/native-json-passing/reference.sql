@@ -1,0 +1,1 @@
+SELECT CAST('2,1' AS VARCHAR) AS joined, BIGINT '3' AS total;

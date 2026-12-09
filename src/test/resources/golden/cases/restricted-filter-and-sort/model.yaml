@@ -1,0 +1,18 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: rewrite_inputs
+datasets:
+- name: facts
+  source: >-
+    SELECT * FROM (VALUES ('a', 2), ('a', -7), ('b', -3), ('\N', 4), (NULL, 5)) AS v(category, amount)
+  fields:
+  - name: category
+    expression:
+      dialects: [{dialect: TRINO, expression: source.category}]
+  - name: amount
+    expression:
+      dialects: [{dialect: TRINO, expression: source.amount}]
+  metrics:
+  - name: positive
+    expression:
+      dialects: [{dialect: TRINO, expression: 'SUM(amount) FILTER (WHERE amount > 0)'}]

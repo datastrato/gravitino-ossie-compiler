@@ -1,0 +1,8 @@
+# Copyright 2026 Datastrato Inc.
+description: Reject a filter explicitly set to JSON null.
+fixture: ossie-retail
+dialects: [trino]
+covers: [selection, filter]
+upstream:
+  id: e02_invalid_query_null
+  commit: 3719487ff2744b207d0cc9bed66f5406f410dc3d

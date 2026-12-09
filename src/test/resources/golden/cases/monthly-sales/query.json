@@ -1,0 +1,18 @@
+{
+  "dimensions": [
+    {
+      "field": "orders.order_month"
+    }
+  ],
+  "metrics": [
+    {
+      "metric": "total_revenue"
+    }
+  ],
+  "filter": "orders.order_status = 'COMPLETE'",
+  "order_by": [
+    {
+      "output": "order_month"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+SELECT "keys"."order_month", "c0" AS "total_revenue", "c1" AS "returned_amount"
+FROM (SELECT "branch_rows"."order_month", ANY_VALUE("branch_rows"."c0") AS "c0", ANY_VALUE("branch_rows"."c1") AS "c1"
+        FROM (SELECT "b_orders"."order_month", "b_orders"."c0" AS "c0", NULL AS "c1", 0 AS "branch_id"
+                    FROM (SELECT DATE_TRUNC('month', "orders"."order_date") AS "order_month", SUM("orders"."amount") AS "c0"
+                            FROM "sales"."legacy"."orders" AS "orders"
+                            GROUP BY DATE_TRUNC('month', "orders"."order_date")) AS "b_orders"
+                    UNION ALL
+                    SELECT "b_returns"."order_month", NULL AS "c0", "b_returns"."c1" AS "c1", 1 AS "branch_id"
+                    FROM (SELECT "returns"."order_month" AS "order_month", SUM("returns"."amount") AS "c1"
+                            FROM (SELECT "returns"."_fact_row", "returns"."order_month", ANY_VALUE("returns"."amount") AS "amount"
+                                    FROM (SELECT "returns"."_fact_row", "returns"."amount", CASE WHEN "orders"."_matched" THEN DATE_TRUNC('month', "orders"."order_date") ELSE NULL END AS "order_month"
+                                            FROM (SELECT "returns"."order_id", "returns"."amount", ROW_NUMBER() OVER () AS "_fact_row"
+                                                    FROM "sales"."legacy"."returns" AS "returns") AS "returns"
+                                                LEFT JOIN (SELECT "orders"."order_date", "orders"."order_id", TRUE AS "_matched"
+                                                    FROM "sales"."legacy"."orders" AS "orders") AS "orders" ON "returns"."order_id" = "orders"."order_id") AS "returns"
+                                    GROUP BY "returns"."_fact_row", "returns"."order_month") AS "returns"
+                            GROUP BY "returns"."order_month") AS "b_returns") AS "branch_rows"
+        GROUP BY "branch_rows"."order_month") AS "keys";

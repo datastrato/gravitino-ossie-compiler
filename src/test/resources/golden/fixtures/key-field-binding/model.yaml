@@ -1,0 +1,29 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0
+name: key_field_binding
+datasets:
+  - name: orders
+    source: sales.binding.2024_orders
+    fields:
+      - name: customer_id
+        expression: {dialects: [{dialect: TRINO, expression: source.customer_ref}]}
+      - name: amount
+        expression: {dialects: [{dialect: TRINO, expression: source.order_total}]}
+  - name: customers
+    source: sales.binding.customer-items
+    primary_key: [ID]
+    unique_keys: [[ReGiOn]]
+    fields:
+      - name: id
+        expression: {dialects: [{dialect: TRINO, expression: source.customer_key}]}
+      - name: region
+        expression: {dialects: [{dialect: TRINO, expression: region}]}
+relationships:
+  - name: orders_to_customers
+    from: orders
+    to: customers
+    from_columns: [CUSTOMER_ID]
+    to_columns: [Id]
+metrics:
+  - name: total_revenue
+    expression: {dialects: [{dialect: TRINO, expression: SUM(orders.amount)}]}

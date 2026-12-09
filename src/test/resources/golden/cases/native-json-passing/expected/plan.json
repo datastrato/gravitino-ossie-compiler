@@ -1,0 +1,31 @@
+{
+  "model" : "native_json",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "METRIC",
+        "inputs" : [ {
+          "type" : "BRANCH",
+          "inputs" : [ {
+            "type" : "AGGREGATE",
+            "inputs" : [ {
+              "type" : "DATASET",
+              "inputs" : [ ],
+              "dataset" : "numbers"
+            } ],
+            "components" : [ "c0", "c1" ],
+            "groupBy" : [ ]
+          } ],
+          "homeDataset" : "numbers"
+        } ],
+        "metric" : "numbers.joined",
+        "expression" : "LISTAGG(CAST(value AS VARCHAR), ',' ON OVERFLOW ERROR) WITHIN GROUP (ORDER BY value DESC)"
+      } ],
+      "metric" : "numbers.total",
+      "expression" : "SUM(value)"
+    } ],
+    "columns" : [ "joined", "total" ]
+  }
+}

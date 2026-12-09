@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: Unknown function kind.
+fixture: expressions
+dialects:
+- trino
+covers:
+- function-binding

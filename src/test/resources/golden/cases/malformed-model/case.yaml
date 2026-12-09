@@ -1,0 +1,4 @@
+# Copyright 2026 Datastrato Inc.
+description: Reject an unterminated YAML sequence when loading the model.
+dialects: [trino]
+covers: [model-binding]

@@ -1,0 +1,15 @@
+{
+  "dimensions": [
+    {
+      "field": "regions.region_name",
+      "using": [
+        "orders_to_regions"
+      ]
+    }
+  ],
+  "metrics": [
+    {
+      "metric": "total_revenue"
+    }
+  ]
+}

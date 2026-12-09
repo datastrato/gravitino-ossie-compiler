@@ -1,0 +1,60 @@
+{
+  "model" : "sales_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "METRIC",
+        "inputs" : [ {
+          "type" : "COMBINE",
+          "inputs" : [ {
+            "type" : "BRANCH",
+            "inputs" : [ {
+              "type" : "AGGREGATE",
+              "inputs" : [ {
+                "type" : "DATASET",
+                "inputs" : [ ],
+                "dataset" : "orders"
+              } ],
+              "components" : [ "c0" ],
+              "groupBy" : [ "order_month" ]
+            } ],
+            "homeDataset" : "orders"
+          }, {
+            "type" : "BRANCH",
+            "inputs" : [ {
+              "type" : "AGGREGATE",
+              "inputs" : [ {
+                "type" : "ROW_DEDUPLICATION",
+                "inputs" : [ {
+                  "type" : "JOIN",
+                  "inputs" : [ {
+                    "type" : "DATASET",
+                    "inputs" : [ ],
+                    "dataset" : "returns"
+                  } ],
+                  "relationship" : "returns_to_orders",
+                  "joinType" : "LEFT",
+                  "toDataset" : "orders",
+                  "path" : [ "returns_to_orders" ],
+                  "dimensions" : [ "order_month" ]
+                } ],
+                "fields" : [ "returns.order_id" ]
+              } ],
+              "components" : [ "c1" ],
+              "groupBy" : [ "order_month" ]
+            } ],
+            "homeDataset" : "returns"
+          } ],
+          "keys" : [ "order_month" ]
+        } ],
+        "metric" : "total_revenue",
+        "expression" : "SUM(orders.amount)"
+      } ],
+      "metric" : "returned_amount",
+      "expression" : "SUM(returns.amount)"
+    } ],
+    "columns" : [ "order_month", "total_revenue", "returned_amount" ]
+  }
+}

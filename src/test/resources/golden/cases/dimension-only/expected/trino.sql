@@ -1,0 +1,5 @@
+SELECT "b_orders"."order_status", "b_orders"."name"
+FROM (SELECT DISTINCT "orders"."order_status" AS "order_status", "kr"."name" AS "name"
+        FROM "sales"."legacy"."orders" AS "orders"
+            LEFT JOIN LATERAL (SELECT DISTINCT CASE WHEN TRUE THEN "customers"."customer_id" ELSE "orders"."customer_id" END AS "_lookup_key_0", "customers"."name" AS "name"
+                FROM "sales"."legacy"."customers" AS "customers") AS "kr" ON "orders"."customer_id" = "kr"."_lookup_key_0") AS "b_orders";

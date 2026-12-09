@@ -348,12 +348,12 @@ public final class TrinoDialect implements Dialect {
 
   @Override
   public String render(SqlNode node) {
-    return expressions.render(node);
+    return TrinoSyntax.formatLineEndings(expressions.render(node));
   }
 
   @Override
   public String renderQuery(SqlNode sql) {
-    return CalciteSqlBuilder.render(sql, SQL_DIALECT);
+    return TrinoSyntax.formatLineEndings(CalciteSqlBuilder.render(sql, SQL_DIALECT));
   }
 
   @Override

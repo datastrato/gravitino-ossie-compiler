@@ -1,0 +1,5 @@
+# Copyright 2026 Datastrato Inc.
+description: Evaluate the constant once per distinct requested bucket, including repeated source values.
+fixture: constants
+dialects: [trino]
+covers: [constant-metric, dimensions-only]

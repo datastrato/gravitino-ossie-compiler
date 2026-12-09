@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: inner_join upgrades the selected relationship from LEFT to INNER JOIN.
+fixture: sales
+dialects:
+- trino
+covers:
+- join

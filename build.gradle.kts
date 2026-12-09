@@ -81,3 +81,48 @@ publishing {
     }
   }
 }
+
+fun Test.configureGoldens() {
+  inputs.dir("src/test/resources/golden")
+  systemProperty(
+    "semantic.compiler.golden.root",
+    project.file("src/test/resources/golden").absolutePath
+  )
+  systemProperty(
+    "semantic.compiler.golden.actual",
+    layout.buildDirectory.dir("golden-actual").get().asFile.absolutePath
+  )
+  systemProperty(
+    "semantic.compiler.golden.cases",
+    providers.gradleProperty("goldenCases").getOrElse("all")
+  )
+  systemProperty(
+    "semantic.compiler.golden.dialects",
+    providers.gradleProperty("goldenDialects").getOrElse("all")
+  )
+}
+
+tasks.test {
+  configureGoldens()
+  outputs.file(layout.buildDirectory.file("golden-actual/rule-coverage.tsv"))
+}
+
+tasks.register<Test>("updateGoldens") {
+  group = "verification"
+  description =
+    "Regenerate selected compiler golden outputs for review (requires -PgoldenCases)"
+  testClassesDirs = sourceSets.test.get().output.classesDirs
+  classpath = sourceSets.test.get().runtimeClasspath
+  javaLauncher.set(tasks.test.get().javaLauncher)
+  useJUnitPlatform()
+  filter { includeTestsMatching("*TestCompilerGoldens") }
+  configureGoldens()
+  systemProperty("semantic.compiler.golden.update", "true")
+  outputs.upToDateWhen { false }
+  outputs.doNotCacheIf("Updates reviewed source fixtures") { true }
+  doFirst {
+    require(providers.gradleProperty("goldenCases").isPresent) {
+      "Specify -PgoldenCases=<case-id>[,<case-id>...] or explicitly -PgoldenCases=all"
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# Copyright 2026 Datastrato Inc.
+description: Filter a ROW member and order two differently bound fields by the delimited field.
+dialects: [trino]
+covers: [model-binding, output-names, filter, order, pagination]

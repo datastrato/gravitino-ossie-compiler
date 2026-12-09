@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: A cross-dataset row filter is applied before the aggregation.
+fixture: retail
+dialects:
+- trino
+covers:
+- filter

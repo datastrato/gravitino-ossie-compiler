@@ -1,0 +1,30 @@
+{
+  "model" : "retail_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "FILTER",
+            "inputs" : [ {
+              "type" : "DATASET",
+              "inputs" : [ ],
+              "dataset" : "orders"
+            } ],
+            "predicate" : "FALSE"
+          } ],
+          "components" : [ "c0" ],
+          "groupBy" : [ ]
+        } ],
+        "homeDataset" : "orders"
+      } ],
+      "metric" : "orders.total_revenue",
+      "expression" : "SUM(amount)"
+    } ],
+    "columns" : [ "total_revenue" ]
+  }
+}

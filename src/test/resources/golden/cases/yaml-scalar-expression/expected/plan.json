@@ -1,0 +1,21 @@
+{
+  "model" : "arithmetic",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "BRANCH",
+      "inputs" : [ {
+        "type" : "AGGREGATE",
+        "inputs" : [ {
+          "type" : "DATASET",
+          "inputs" : [ ],
+          "dataset" : "numbers"
+        } ],
+        "components" : [ ],
+        "groupBy" : [ "difference" ]
+      } ],
+      "homeDataset" : "numbers"
+    } ],
+    "columns" : [ "difference" ]
+  }
+}

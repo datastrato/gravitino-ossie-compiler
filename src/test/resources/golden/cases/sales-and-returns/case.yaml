@@ -1,0 +1,8 @@
+# Copyright 2026 Datastrato Inc.
+description: Sales and returns.
+fixture: retail
+dialects:
+- trino
+covers:
+- combine
+- output-names

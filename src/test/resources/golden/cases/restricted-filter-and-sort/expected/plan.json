@@ -1,0 +1,34 @@
+{
+  "model" : "rewrite_inputs",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "SORT",
+      "inputs" : [ {
+        "type" : "METRIC",
+        "inputs" : [ {
+          "type" : "BRANCH",
+          "inputs" : [ {
+            "type" : "AGGREGATE",
+            "inputs" : [ {
+              "type" : "DATASET",
+              "inputs" : [ ],
+              "dataset" : "facts"
+            } ],
+            "components" : [ "c0" ],
+            "groupBy" : [ "category" ]
+          } ],
+          "homeDataset" : "facts"
+        } ],
+        "metric" : "facts.positive",
+        "expression" : "SUM(amount) FILTER (WHERE amount > 0)"
+      } ],
+      "keys" : [ {
+        "output" : "category",
+        "direction" : "ASC",
+        "nulls" : "LAST"
+      } ]
+    } ],
+    "columns" : [ "category", "positive" ]
+  }
+}

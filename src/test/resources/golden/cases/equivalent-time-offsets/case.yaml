@@ -1,0 +1,4 @@
+# Copyright 2026 Datastrato Inc.
+description: Equivalent offset times belong to one dimension value even when DISTINCT returns a different offset.
+dialects: [trino]
+covers: [dimensions-only, order]

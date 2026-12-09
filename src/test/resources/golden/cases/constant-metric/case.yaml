@@ -1,0 +1,5 @@
+# Copyright 2026 Datastrato Inc.
+description: A model-scoped arithmetic constant has one result even though the source contains three rows.
+fixture: constants
+dialects: [trino]
+covers: [constant-metric]

@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: The same ambiguous dimension compiles once the query selects a path with using.
+fixture: sales
+dialects:
+- trino
+covers:
+- using

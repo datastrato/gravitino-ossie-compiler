@@ -1,0 +1,5 @@
+# Copyright 2026 Datastrato Inc.
+description: Preserve an existing NULL and evaluate an absent component on empty input.
+fixture: retail
+dialects: [trino]
+covers: [empty-input, combine]

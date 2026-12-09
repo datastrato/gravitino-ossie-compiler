@@ -1,0 +1,28 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: guarded_fields
+datasets:
+- name: facts
+  source: SELECT * FROM (VALUES (true, '2020-01-01', 9), (false, 'bad', -1)) AS t(active, raw_date, bound)
+  fields:
+  - name: active
+    expression:
+      dialects:
+      - {dialect: TRINO, expression: source.active}
+  - name: parsed
+    expression:
+      dialects:
+      - {dialect: TRINO, expression: "date_parse(source.raw_date, '%Y-%m-%d')"}
+  - name: sample
+    expression:
+      dialects:
+      - {dialect: TRINO, expression: 'random(source.bound)'}
+  metrics:
+  - name: dates
+    expression:
+      dialects:
+      - {dialect: TRINO, expression: 'COUNT(IF(active, parsed, NULL))'}
+  - name: samples
+    expression:
+      dialects:
+      - {dialect: TRINO, expression: 'COUNT(IF(active, sample, NULL))'}

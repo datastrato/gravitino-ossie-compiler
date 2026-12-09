@@ -1,0 +1,25 @@
+{
+  "model" : "expression_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "BRANCH",
+      "inputs" : [ {
+        "type" : "AGGREGATE",
+        "inputs" : [ {
+          "type" : "FILTER",
+          "inputs" : [ {
+            "type" : "DATASET",
+            "inputs" : [ ],
+            "dataset" : "orders"
+          } ],
+          "predicate" : "'orders.' || 'amount' = 'orders.amount'"
+        } ],
+        "components" : [ ],
+        "groupBy" : [ "reference_text" ]
+      } ],
+      "homeDataset" : "orders"
+    } ],
+    "columns" : [ "reference_text" ]
+  }
+}

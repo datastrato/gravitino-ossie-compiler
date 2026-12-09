@@ -1,0 +1,10 @@
+# Copyright 2026 Datastrato Inc.
+description: Ambiguous path dimension.
+fixture: ossie-stores_ambiguous
+dialects:
+- trino
+covers:
+- paths
+upstream:
+  id: e24_ambiguous_path_dimension
+  commit: 3719487ff2744b207d0cc9bed66f5406f410dc3d

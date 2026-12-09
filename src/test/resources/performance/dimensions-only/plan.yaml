@@ -1,0 +1,10 @@
+# Copyright 2026 Datastrato Inc.
+scans:
+  item: 1
+joinKeys: []
+
+# Trino 478, SF1 Parquet, 2026-11-27. Compiled and reference medians from nine pairs:
+# 21 / 21 ms and 1121316 / 1121316 physical input bytes.
+benchmarkMaxRatio:
+  elapsedTimeMillis: 2.8
+  physicalInputBytes: 1.0

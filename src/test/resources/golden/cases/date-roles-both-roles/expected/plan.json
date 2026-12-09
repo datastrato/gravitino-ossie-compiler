@@ -1,0 +1,54 @@
+{
+  "model" : "date_roles",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "DIMENSION_LOOKUP",
+            "inputs" : [ {
+              "type" : "DIMENSION_LOOKUP",
+              "inputs" : [ {
+                "type" : "JOIN",
+                "inputs" : [ {
+                  "type" : "JOIN",
+                  "inputs" : [ {
+                    "type" : "DATASET",
+                    "inputs" : [ ],
+                    "dataset" : "orders"
+                  } ],
+                  "relationship" : "orders_order_date",
+                  "joinType" : "LEFT",
+                  "toDataset" : "date_dim",
+                  "path" : [ "orders_order_date" ],
+                  "dimensions" : [ "order_month" ]
+                } ],
+                "relationship" : "orders_ship_date",
+                "joinType" : "LEFT",
+                "toDataset" : "date_dim",
+                "path" : [ "orders_ship_date" ],
+                "dimensions" : [ "ship_month" ]
+              } ],
+              "relationship" : "orders_order_date",
+              "keys" : [ "date_dim.day_key" ],
+              "groupingFields" : [ "date_dim.month" ]
+            } ],
+            "relationship" : "orders_ship_date",
+            "keys" : [ "date_dim.day_key" ],
+            "groupingFields" : [ "date_dim.month" ]
+          } ],
+          "components" : [ "c0" ],
+          "groupBy" : [ "order_month", "ship_month" ]
+        } ],
+        "homeDataset" : "orders"
+      } ],
+      "metric" : "orders.revenue",
+      "expression" : "SUM(amount)"
+    } ],
+    "columns" : [ "order_month", "ship_month", "revenue" ]
+  }
+}

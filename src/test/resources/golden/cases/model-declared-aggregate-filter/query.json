@@ -1,0 +1,6 @@
+{
+  "metrics": [
+    "combined_index"
+  ],
+  "filter": "geo_mean(orders.amount) > 0"
+}

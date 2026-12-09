@@ -1,0 +1,5 @@
+{
+  "metrics": [
+    "orders.no_such_metric"
+  ]
+}

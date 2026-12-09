@@ -1,0 +1,7 @@
+{
+  "metrics": [
+    "orders.total_revenue",
+    "tickets.ticket_count"
+  ],
+  "filter": "FALSE"
+}

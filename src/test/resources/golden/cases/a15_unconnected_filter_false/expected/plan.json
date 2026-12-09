@@ -1,0 +1,56 @@
+{
+  "model" : "retail_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "METRIC",
+        "inputs" : [ {
+          "type" : "COMBINE",
+          "inputs" : [ {
+            "type" : "BRANCH",
+            "inputs" : [ {
+              "type" : "AGGREGATE",
+              "inputs" : [ {
+                "type" : "FILTER",
+                "inputs" : [ {
+                  "type" : "DATASET",
+                  "inputs" : [ ],
+                  "dataset" : "orders"
+                } ],
+                "predicate" : "FALSE"
+              } ],
+              "components" : [ "c0" ],
+              "groupBy" : [ ]
+            } ],
+            "homeDataset" : "orders"
+          }, {
+            "type" : "BRANCH",
+            "inputs" : [ {
+              "type" : "AGGREGATE",
+              "inputs" : [ {
+                "type" : "FILTER",
+                "inputs" : [ {
+                  "type" : "DATASET",
+                  "inputs" : [ ],
+                  "dataset" : "tickets"
+                } ],
+                "predicate" : "FALSE"
+              } ],
+              "components" : [ "c1" ],
+              "groupBy" : [ ]
+            } ],
+            "homeDataset" : "tickets"
+          } ],
+          "keys" : [ ]
+        } ],
+        "metric" : "orders.total_revenue",
+        "expression" : "SUM(amount)"
+      } ],
+      "metric" : "tickets.ticket_count",
+      "expression" : "COUNT(*)"
+    } ],
+    "columns" : [ "total_revenue", "ticket_count" ]
+  }
+}

@@ -1,0 +1,8 @@
+# Copyright 2026 Datastrato Inc.
+description: Order and ship dates resolve to separate instances of the date table.
+fixture: date-roles
+dialects:
+- trino
+covers:
+- using
+- join

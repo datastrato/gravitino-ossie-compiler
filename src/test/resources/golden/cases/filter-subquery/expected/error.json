@@ -1,0 +1,4 @@
+{
+  "compile": {"code": "E_INVALID_QUERY", "location": "filter"},
+  "explain": {"code": "E_INVALID_QUERY", "location": "filter"}
+}

@@ -1,0 +1,12 @@
+{
+  "dimensions": [
+    {
+      "field": "customers.name"
+    }
+  ],
+  "metrics": [
+    {
+      "metric": "returned_amount"
+    }
+  ]
+}

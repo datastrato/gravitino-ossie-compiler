@@ -1,0 +1,6 @@
+{
+  "metrics": [
+    "store_sales.total"
+  ],
+  "filter": "store_sales.ss_ticket_number < 1000"
+}

@@ -1,0 +1,15 @@
+{
+  "metrics": [
+    {
+      "metric": "store_sales.total",
+      "alias": "sales"
+    },
+    {
+      "metric": "store_returns.total",
+      "alias": "refunds"
+    }
+  ],
+  "dimensions": [
+    "item.i_category"
+  ]
+}

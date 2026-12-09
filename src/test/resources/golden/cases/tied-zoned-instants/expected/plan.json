@@ -1,0 +1,27 @@
+{
+  "model" : "zoned_events",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "SORT",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "DATASET",
+            "inputs" : [ ],
+            "dataset" : "events"
+          } ],
+          "components" : [ ],
+          "groupBy" : [ "label", "seen_at" ]
+        } ],
+        "homeDataset" : "events"
+      } ],
+      "keys" : [ {
+        "output" : "seen_at"
+      } ]
+    } ],
+    "columns" : [ "label", "seen_at" ]
+  }
+}

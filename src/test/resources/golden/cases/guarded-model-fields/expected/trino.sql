@@ -1,0 +1,5 @@
+SELECT "c0" AS "dates", "c1" AS "samples"
+FROM (SELECT COUNT("IF"("facts"."active", "date_parse"("facts"."raw_date", '%Y-%m-%d'), NULL)) AS "c0", COUNT("IF"("facts"."active", CASE WHEN "facts"."_ossie_field_0" IS NULL THEN "fail"(7, CASE WHEN "facts"."bound" IS NULL THEN 'Error evaluating input to random' ELSE 'bound must be positive' END) ELSE "facts"."_ossie_field_0"[1] END, NULL)) AS "c1"
+        FROM (SELECT "facts"."active", "facts"."raw_date", "TRY"(ROW("random"("facts"."bound"))) AS "_ossie_field_0", "facts"."bound"
+                FROM (SELECT * FROM (VALUES (true, '2020-01-01', 9), (false, 'bad', -1)) AS t(active, raw_date, bound)) AS "facts") AS "facts"
+        WHERE "IF"("facts"."active", ("date_parse"("facts"."raw_date", '%Y-%m-%d')) IS NOT NULL  AND CASE WHEN "facts"."_ossie_field_0" IS NULL THEN "fail"(7, CASE WHEN "facts"."bound" IS NULL THEN 'Error evaluating input to random' ELSE 'bound must be positive' END) ELSE "facts"."_ossie_field_0"[1] END IS NOT NULL, TRUE)) AS "b_facts";

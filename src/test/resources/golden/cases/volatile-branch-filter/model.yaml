@@ -1,0 +1,56 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: volatile_counts
+datasets:
+  - name: orders
+    source: SELECT * FROM (VALUES (1), (2), (3)) AS o(customer_id)
+    fields:
+      - name: customer_id
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: customer_id
+    metrics:
+      - name: order_count
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: COUNT(*)
+  - name: returns
+    source: SELECT customer_id FROM (VALUES (1)) AS r(customer_id) WHERE FALSE
+    fields:
+      - name: customer_id
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: customer_id
+    metrics:
+      - name: return_count
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: COUNT(*)
+  - name: customers
+    source: SELECT * FROM (VALUES (1, 'EAST'), (2, 'WEST'), (3, 'NORTH')) AS c(customer_id, region)
+    fields:
+      - name: customer_id
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: customer_id
+      - name: region
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: region
+relationships:
+  - name: orders_to_customers
+    from: orders
+    to: customers
+    from_columns: [customer_id]
+    to_columns: [customer_id]
+  - name: returns_to_customers
+    from: returns
+    to: customers
+    from_columns: [customer_id]
+    to_columns: [customer_id]

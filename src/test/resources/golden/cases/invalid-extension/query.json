@@ -1,0 +1,8 @@
+{
+  "metrics": [
+    "orders.filtered"
+  ],
+  "extensions": [
+    "made-up"
+  ]
+}

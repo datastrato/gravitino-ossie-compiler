@@ -1,0 +1,6 @@
+{
+  "dimensions": [
+    "orders.amount"
+  ],
+  "filter": "any_match(orders.amounts, x -> x > 0)"
+}

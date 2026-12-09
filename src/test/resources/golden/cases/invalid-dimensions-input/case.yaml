@@ -1,0 +1,5 @@
+# Copyright 2026 Datastrato Inc.
+description: A null dimensions list is an invalid query document.
+fixture: ossie-retail
+dialects: [trino]
+covers: [selection]

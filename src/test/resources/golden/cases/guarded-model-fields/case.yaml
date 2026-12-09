@@ -1,0 +1,4 @@
+# Copyright 2026 Datastrato Inc.
+description: Skip invalid dates and random bounds on rows guarded by a conditional.
+dialects: [trino]
+covers: [native-expressions, model-binding, filter]

@@ -1,0 +1,202 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.2.0.dev0
+name: sales_model
+custom_extensions:
+  - vendor_name: GRAVITINO
+    data: '{"aggregate_functions":{"TRINO":["geometric_mean","geo_mean"]}}'
+datasets:
+  - name: orders
+    source: sales.legacy.orders
+    primary_key:
+      - order_id
+    fields:
+      - name: order_id
+        datatype: Integer
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: order_id
+            - dialect: SPARK
+              expression: order_id
+      - name: order_date
+        datatype: Date
+        dimension:
+          is_time: true
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: order_date
+            - dialect: SPARK
+              expression: order_date
+      - name: order_month
+        datatype: Date
+        dimension:
+          is_time: true
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: date_trunc('month', order_date)
+            - dialect: SPARK
+              expression: trunc(order_date, 'MM')
+      - name: order_status
+        datatype: String
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: order_status
+            - dialect: SPARK
+              expression: order_status
+      - name: amount
+        datatype: Decimal
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: amount
+            - dialect: SPARK
+              expression: amount
+      - name: customer_id
+        datatype: Integer
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: customer_id
+            - dialect: SPARK
+              expression: customer_id
+      - name: region_id
+        datatype: Integer
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: region_id
+            - dialect: SPARK
+              expression: region_id
+  - name: customers
+    source: sales.legacy.customers
+    primary_key:
+      - customer_id
+    fields:
+      - name: customer_id
+        datatype: Integer
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: customer_id
+            - dialect: SPARK
+              expression: customer_id
+      - name: name
+        datatype: String
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: name
+            - dialect: SPARK
+              expression: name
+      - name: region_id
+        datatype: Integer
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: region_id
+            - dialect: SPARK
+              expression: region_id
+  - name: regions
+    source: sales.legacy.regions
+    primary_key:
+      - region_id
+    fields:
+      - name: region_id
+        datatype: Integer
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: region_id
+            - dialect: SPARK
+              expression: region_id
+      - name: region_name
+        datatype: String
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: region_name
+            - dialect: SPARK
+              expression: region_name
+  - name: returns
+    source: sales.legacy.returns
+    primary_key:
+      - return_id
+    fields:
+      - name: return_id
+        datatype: Integer
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: return_id
+            - dialect: SPARK
+              expression: return_id
+      - name: order_id
+        datatype: Integer
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: order_id
+            - dialect: SPARK
+              expression: order_id
+      - name: amount
+        datatype: Decimal
+        expression:
+          dialects:
+            - dialect: TRINO
+              expression: amount
+            - dialect: SPARK
+              expression: amount
+relationships:
+  - name: orders_to_customers
+    from: orders
+    to: customers
+    from_columns: [customer_id]
+    to_columns: [customer_id]
+  - name: returns_to_orders
+    from: returns
+    to: orders
+    from_columns: [order_id]
+    to_columns: [order_id]
+  - name: orders_to_regions
+    from: orders
+    to: regions
+    from_columns: [region_id]
+    to_columns: [region_id]
+  - name: customers_to_regions
+    from: customers
+    to: regions
+    from_columns: [region_id]
+    to_columns: [region_id]
+metrics:
+  - name: total_revenue
+    datatype: Decimal
+    expression:
+      dialects:
+        - dialect: TRINO
+          expression: SUM(orders.amount)
+        - dialect: SPARK
+          expression: SUM(orders.amount)
+  - name: returned_amount
+    datatype: Decimal
+    expression:
+      dialects:
+        - dialect: TRINO
+          expression: SUM(returns.amount)
+        - dialect: SPARK
+          expression: SUM(returns.amount)
+  - name: order_count
+    datatype: Integer
+    expression:
+      dialects:
+        - dialect: TRINO
+          expression: COUNT(orders.order_id)
+        - dialect: SPARK
+          expression: COUNT(orders.order_id)
+  - name: combined_index
+    expression:
+      dialects:
+        - dialect: TRINO
+          expression: geometric_mean(CAST(orders.amount AS DOUBLE) / orders.amount) + SUM(returns.amount)

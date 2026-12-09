@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: All metric homes must reach each dataset in an enabled cross-dataset filter.
+fixture: retail
+dialects:
+- trino
+covers:
+- filter

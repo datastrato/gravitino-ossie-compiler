@@ -1,0 +1,4 @@
+region,total_revenue,nullable_count
+EAST,350,\N
+WEST,300,0
+NORTH,\N,\N

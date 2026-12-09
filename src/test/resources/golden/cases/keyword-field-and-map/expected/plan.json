@@ -1,0 +1,30 @@
+{
+  "model" : "keyword_field_map",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "FILTER",
+            "inputs" : [ {
+              "type" : "DATASET",
+              "inputs" : [ ],
+              "dataset" : "orders"
+            } ],
+            "predicate" : "ORDERS.from = 1"
+          } ],
+          "components" : [ "c0" ],
+          "groupBy" : [ "tags", "parts" ]
+        } ],
+        "homeDataset" : "orders"
+      } ],
+      "metric" : "orders.total",
+      "expression" : "SUM(amount)"
+    } ],
+    "columns" : [ "tags", "parts", "total" ]
+  }
+}

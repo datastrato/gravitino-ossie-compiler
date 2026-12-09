@@ -1,0 +1,4 @@
+{
+  "dimensions": ["events.instant", "events.history", "events.labels"],
+  "order_by": [{"output": "instant"}]
+}

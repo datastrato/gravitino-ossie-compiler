@@ -1,0 +1,4 @@
+brand,year,total_sales,total_returns
+Acme,2023,125,10
+Acme,2024,200,\N
+Beta,2024,90,5

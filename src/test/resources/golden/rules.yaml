@@ -1,0 +1,104 @@
+# Copyright 2026 Datastrato Inc.
+selection:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#32-query-parts
+output-names:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#33-aliases-and-output-names
+model-binding:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#name-resolution
+expressions:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#expression-selection
+aggregate-declaration-formats:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#function-binding
+function-binding:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#function-binding
+paths:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#4-paths
+using:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#choosing-a-path
+join:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#matched-rows-only
+single-home:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#one-dataset
+fanout:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#54-branches
+constant-metric:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#55-combining-branches-and-evaluating-metrics
+combine:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#55-combining-branches-and-evaluating-metrics
+empty-input:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#55-combining-branches-and-evaluating-metrics
+dimensions-only:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#56-dimension-only-queries
+filter:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#34-filter
+order:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#sorting
+pagination:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#pagination
+source:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#sources
+production-dialect:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#supported-dialects
+path-budget:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#path-search
+dialect-rewrites:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#sql-generation
+native-expressions:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#trino-expression-tests
+analytical-extensions:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#phase-2-analytical-extensions
+portable-agg:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#later
+  phase: later
+E_INVALID_QUERY:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_EMPTY_AGGREGATION_QUERY:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_NAME_NOT_FOUND:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_METRIC_IN_DIMENSIONS:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_FIELD_IN_METRICS:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_AGGREGATE_IN_WHERE:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_WINDOW_IN_WHERE:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_CROSS_DATASET_FILTER:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_NAME_COLLISION:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_UNAGGREGATED_FINER_GRAIN_REFERENCE:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_DEFERRED_WINDOWED_METRIC:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_AMBIGUOUS_MEASURE_GRAIN:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_NO_PATH:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_PARTIAL_DIMENSION_REACHABILITY:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_NO_ANCHOR:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_UNSUPPORTED_FILTER_PATH:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_AMBIGUOUS_PATH:
+  source: https://github.com/apache/ossie/blob/8437d59e07c7fa56fcabc4a16d46864fd88d7313/core-spec/wide_table_semantics.md#8-errors
+E_UNSUPPORTED_DIALECT:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#errors
+E_INVALID_INPUT:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/31582a84db552d441bb04de9b6123a9a0e7f65b6/design-docs/semantic-query-compiler-design.md#errors
+E_INVALID_MODEL:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#errors
+E_MISSING_EXPRESSION:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#errors
+E_DUPLICATE_EXPRESSION:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#errors
+E_INVALID_EXPRESSION:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#errors
+E_PATH_SEARCH_LIMIT:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#errors
+E_UNSUPPORTED_WINDOW:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#errors
+E_SQL_GENERATION:
+  source: https://github.com/datastrato/gravitino-ossie-compiler/blob/fb2f84b99063121b94273ddfd1b54ddc817ce1fa/design-docs/semantic-query-compiler-design.md#errors

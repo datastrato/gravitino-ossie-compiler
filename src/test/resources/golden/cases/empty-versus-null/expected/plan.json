@@ -1,0 +1,76 @@
+{
+  "model" : "sales_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "METRIC",
+        "inputs" : [ {
+          "type" : "COMBINE",
+          "inputs" : [ {
+            "type" : "BRANCH",
+            "inputs" : [ {
+              "type" : "AGGREGATE",
+              "inputs" : [ {
+                "type" : "DIMENSION_LOOKUP",
+                "inputs" : [ {
+                  "type" : "JOIN",
+                  "inputs" : [ {
+                    "type" : "DATASET",
+                    "inputs" : [ ],
+                    "dataset" : "orders"
+                  } ],
+                  "relationship" : "orders_to_customers",
+                  "joinType" : "LEFT",
+                  "toDataset" : "customers",
+                  "path" : [ "orders_to_customers" ],
+                  "dimensions" : [ "region" ]
+                } ],
+                "relationship" : "orders_to_customers",
+                "keys" : [ "customers.customer_id" ],
+                "groupingFields" : [ "customers.region" ]
+              } ],
+              "components" : [ "c0" ],
+              "groupBy" : [ "region" ]
+            } ],
+            "homeDataset" : "orders"
+          }, {
+            "type" : "BRANCH",
+            "inputs" : [ {
+              "type" : "AGGREGATE",
+              "inputs" : [ {
+                "type" : "DIMENSION_LOOKUP",
+                "inputs" : [ {
+                  "type" : "JOIN",
+                  "inputs" : [ {
+                    "type" : "DATASET",
+                    "inputs" : [ ],
+                    "dataset" : "returns"
+                  } ],
+                  "relationship" : "returns_to_customers",
+                  "joinType" : "LEFT",
+                  "toDataset" : "customers",
+                  "path" : [ "returns_to_customers" ],
+                  "dimensions" : [ "region" ]
+                } ],
+                "relationship" : "returns_to_customers",
+                "keys" : [ "customers.customer_id" ],
+                "groupingFields" : [ "customers.region" ]
+              } ],
+              "components" : [ "c1" ],
+              "groupBy" : [ "region" ]
+            } ],
+            "homeDataset" : "returns"
+          } ],
+          "keys" : [ "region" ]
+        } ],
+        "metric" : "orders.total_revenue",
+        "expression" : "SUM(amount)"
+      } ],
+      "metric" : "returns.nullable_count",
+      "expression" : "NULLIF(COUNT(*), 1)"
+    } ],
+    "columns" : [ "region", "total_revenue", "nullable_count" ]
+  }
+}

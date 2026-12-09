@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: Dimension-only query anchored on orders with a join to customers.
+fixture: sales
+dialects:
+- trino
+covers:
+- dimensions-only

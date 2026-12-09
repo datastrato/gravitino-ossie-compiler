@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: Limit and offset render as dialect pagination on a metrics-only query.
+fixture: sales
+dialects:
+- trino
+covers:
+- pagination

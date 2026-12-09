@@ -1,0 +1,1 @@
+SELECT CAST(TIMESTAMP '2024-01-01 23:30:00 America/New_York' AT TIME ZONE 'UTC' AS DATE) FROM (VALUES (1, 8, ARRAY[-1, 2])) AS v(amount, x, amounts);

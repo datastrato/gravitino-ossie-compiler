@@ -1,0 +1,13 @@
+# Copyright 2026 Datastrato Inc.
+scans:
+  store_sales: 1
+joinKeys:
+- [ss_item_sk, i_item_sk]
+- [ss_customer_sk, c_customer_sk]
+leftEquiJoins: 2
+
+# Trino 478, SF1 Parquet. Nine paired runs gave median times of 157 / 102 ms
+# and identical physical input of 18,120,821 bytes.
+benchmarkMaxRatio:
+  elapsedTimeMillis: 2.0
+  physicalInputBytes: 1.0

@@ -1,0 +1,5 @@
+{
+  "dimensions": ["orders.tags", "orders.parts"],
+  "metrics": ["orders.total"],
+  "filter": "ORDERS.from = 1"
+}

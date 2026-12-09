@@ -1,0 +1,5 @@
+# Copyright 2026 Datastrato Inc.
+description: The Ossie 0.3 object declaration binds the same native aggregate as the saved 0.2 string declaration.
+sameSqlAs: model-declared-aggregate
+dialects: [trino]
+covers: [function-binding, aggregate-declaration-formats]

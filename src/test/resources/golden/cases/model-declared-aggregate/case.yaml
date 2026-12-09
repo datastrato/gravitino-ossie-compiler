@@ -1,0 +1,5 @@
+# Copyright 2026 Datastrato Inc.
+description: Split a declared native aggregate and a sum across their fact homes.
+fixture: sales
+dialects: [trino]
+covers: [function-binding, aggregate-declaration-formats]

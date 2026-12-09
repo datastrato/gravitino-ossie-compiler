@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: Metric aggregated at its home dataset with a dimension joined from customers.
+fixture: sales
+dialects:
+- trino
+covers:
+- fanout

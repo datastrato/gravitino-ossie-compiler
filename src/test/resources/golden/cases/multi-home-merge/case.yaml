@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: Two metrics from different home datasets merged on a shared dimension.
+fixture: sales
+dialects:
+- trino
+covers:
+- combine

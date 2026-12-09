@@ -1,0 +1,35 @@
+{
+  "model" : "guarded_fields",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "METRIC",
+        "inputs" : [ {
+          "type" : "BRANCH",
+          "inputs" : [ {
+            "type" : "AGGREGATE",
+            "inputs" : [ {
+              "type" : "FILTER",
+              "inputs" : [ {
+                "type" : "DATASET",
+                "inputs" : [ ],
+                "dataset" : "facts"
+              } ],
+              "predicate" : "IF(facts.active, facts.parsed IS NOT NULL AND facts.sample IS NOT NULL, true)"
+            } ],
+            "components" : [ "c0", "c1" ],
+            "groupBy" : [ ]
+          } ],
+          "homeDataset" : "facts"
+        } ],
+        "metric" : "facts.dates",
+        "expression" : "COUNT(IF(active, parsed, NULL))"
+      } ],
+      "metric" : "facts.samples",
+      "expression" : "COUNT(IF(active, sample, NULL))"
+    } ],
+    "columns" : [ "dates", "samples" ]
+  }
+}

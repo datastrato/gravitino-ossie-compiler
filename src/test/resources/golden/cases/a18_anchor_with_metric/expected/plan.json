@@ -1,0 +1,54 @@
+{
+  "model" : "stores_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "DIMENSION_LOOKUP",
+            "inputs" : [ {
+              "type" : "DIMENSION_LOOKUP",
+              "inputs" : [ {
+                "type" : "JOIN",
+                "inputs" : [ {
+                  "type" : "JOIN",
+                  "inputs" : [ {
+                    "type" : "DATASET",
+                    "inputs" : [ ],
+                    "dataset" : "store_sales"
+                  } ],
+                  "relationship" : "store_sales_to_item",
+                  "joinType" : "LEFT",
+                  "toDataset" : "item",
+                  "path" : [ "store_sales_to_item" ],
+                  "dimensions" : [ "brand" ]
+                } ],
+                "relationship" : "store_sales_to_store",
+                "joinType" : "LEFT",
+                "toDataset" : "store",
+                "path" : [ "store_sales_to_store" ],
+                "dimensions" : [ "state" ]
+              } ],
+              "relationship" : "store_sales_to_item",
+              "keys" : [ "item.item_id" ],
+              "groupingFields" : [ "item.brand" ]
+            } ],
+            "relationship" : "store_sales_to_store",
+            "keys" : [ "store.store_id" ],
+            "groupingFields" : [ "store.state" ]
+          } ],
+          "components" : [ "c0" ],
+          "groupBy" : [ "brand", "state" ]
+        } ],
+        "homeDataset" : "store_sales"
+      } ],
+      "metric" : "store_sales.total_sales",
+      "expression" : "SUM(sales_amount)"
+    } ],
+    "columns" : [ "brand", "state", "total_sales" ]
+  }
+}

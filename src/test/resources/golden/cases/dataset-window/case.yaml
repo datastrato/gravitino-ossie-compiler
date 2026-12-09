@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: Dataset window.
+fixture: expressions
+dialects:
+- trino
+covers:
+- expressions

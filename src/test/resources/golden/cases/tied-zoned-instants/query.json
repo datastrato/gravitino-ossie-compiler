@@ -1,0 +1,4 @@
+{
+  "dimensions": ["events.label", "events.seen_at"],
+  "order_by": [{"output": "seen_at"}]
+}

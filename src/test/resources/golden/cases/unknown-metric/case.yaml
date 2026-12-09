@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: A metric that does not exist in the model fails with diagnostics and no SQL.
+fixture: sales
+dialects:
+- trino
+covers:
+- selection

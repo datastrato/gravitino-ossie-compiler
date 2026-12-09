@@ -1,0 +1,55 @@
+{
+  "model" : "key_field_binding",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "LIMIT",
+      "inputs" : [ {
+        "type" : "SORT",
+        "inputs" : [ {
+          "type" : "METRIC",
+          "inputs" : [ {
+            "type" : "BRANCH",
+            "inputs" : [ {
+              "type" : "AGGREGATE",
+              "inputs" : [ {
+                "type" : "FILTER",
+                "inputs" : [ {
+                  "type" : "DIMENSION_LOOKUP",
+                  "inputs" : [ {
+                    "type" : "JOIN",
+                    "inputs" : [ {
+                      "type" : "DATASET",
+                      "inputs" : [ ],
+                      "dataset" : "orders"
+                    } ],
+                    "relationship" : "orders_to_customers",
+                    "joinType" : "LEFT",
+                    "toDataset" : "customers",
+                    "path" : [ "orders_to_customers" ],
+                    "dimensions" : [ "region" ]
+                  } ],
+                  "relationship" : "orders_to_customers",
+                  "keys" : [ "customers.id" ],
+                  "groupingFields" : [ "customers.region" ]
+                } ],
+                "predicate" : "orders.amount > 100"
+              } ],
+              "components" : [ "c0" ],
+              "groupBy" : [ "region" ]
+            } ],
+            "homeDataset" : "orders"
+          } ],
+          "metric" : "total_revenue",
+          "expression" : "SUM(orders.amount)"
+        } ],
+        "keys" : [ {
+          "output" : "region",
+          "direction" : "ASC"
+        } ]
+      } ],
+      "offset" : 1
+    } ],
+    "columns" : [ "region", "total_revenue" ]
+  }
+}

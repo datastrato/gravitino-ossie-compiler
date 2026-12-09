@@ -1,0 +1,17 @@
+{
+  "model" : "constants",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "COMBINE",
+        "inputs" : [ ],
+        "keys" : [ ]
+      } ],
+      "metric" : "constant_count",
+      "expression" : "40 + 2"
+    } ],
+    "columns" : [ "constant_count" ]
+  }
+}

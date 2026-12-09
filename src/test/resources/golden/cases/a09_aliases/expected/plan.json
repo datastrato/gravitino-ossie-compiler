@@ -1,0 +1,40 @@
+{
+  "model" : "retail_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "BRANCH",
+        "inputs" : [ {
+          "type" : "AGGREGATE",
+          "inputs" : [ {
+            "type" : "DIMENSION_LOOKUP",
+            "inputs" : [ {
+              "type" : "JOIN",
+              "inputs" : [ {
+                "type" : "DATASET",
+                "inputs" : [ ],
+                "dataset" : "orders"
+              } ],
+              "relationship" : "orders_to_customers",
+              "joinType" : "LEFT",
+              "toDataset" : "customers",
+              "path" : [ "orders_to_customers" ],
+              "dimensions" : [ "area" ]
+            } ],
+            "relationship" : "orders_to_customers",
+            "keys" : [ "customers.customer_id" ],
+            "groupingFields" : [ "customers.region" ]
+          } ],
+          "components" : [ "c0" ],
+          "groupBy" : [ "area" ]
+        } ],
+        "homeDataset" : "orders"
+      } ],
+      "metric" : "orders.total_revenue",
+      "expression" : "SUM(amount)"
+    } ],
+    "columns" : [ "area", "revenue" ]
+  }
+}

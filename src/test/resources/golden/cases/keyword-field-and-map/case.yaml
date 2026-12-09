@@ -1,0 +1,4 @@
+# Copyright 2026 Datastrato Inc.
+description: Filter on a reserved model field and group MAPs by their entries.
+dialects: [trino]
+covers: [model-binding, filter, native-expressions]

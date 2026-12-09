@@ -1,0 +1,5 @@
+# Copyright 2026 Datastrato Inc.
+description: A model field returns the dotted text, and a query filter compares the same literal to the concatenated string.
+fixture: expressions
+dialects: [trino]
+covers: [model-binding, expressions]

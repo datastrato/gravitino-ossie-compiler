@@ -1,0 +1,8 @@
+# Copyright 2026 Datastrato Inc.
+description: Two dimensions on the same date path share one join.
+fixture: date-roles
+dialects:
+- trino
+covers:
+- using
+- join

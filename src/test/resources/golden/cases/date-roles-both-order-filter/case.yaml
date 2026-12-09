@@ -1,0 +1,8 @@
+# Copyright 2026 Datastrato Inc.
+description: A filter selecting the order date reads the order-date table instance.
+fixture: date-roles
+dialects:
+- trino
+covers:
+- using
+- join

@@ -1,0 +1,15 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.3.0.dev0
+name: readings
+datasets:
+- name: samples
+  source: >-
+    SELECT * FROM (VALUES (REAL '-0.0', DOUBLE '-0.0'),
+                         (REAL '0.0', DOUBLE '0.0')) AS v(single_value, double_value)
+  fields:
+  - name: single_value
+    expression:
+      dialects: [{dialect: TRINO, expression: source.single_value}]
+  - name: double_value
+    expression:
+      dialects: [{dialect: TRINO, expression: source.double_value}]

@@ -1,0 +1,5 @@
+# Copyright 2026 Datastrato Inc.
+description: Read each filtered fact branch once so every retained region has one order and zero returns.
+dialects: [trino]
+covers: [filter, combine, empty-input]
+resultAssertion: subset
