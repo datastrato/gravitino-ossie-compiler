@@ -136,5 +136,5 @@ hand-written SQL.
 
 The CLI distribution bundles third-party libraries. Their licenses and notices are listed in
 [cli/LICENSE.bin](cli/LICENSE.bin) and [cli/NOTICE.bin](cli/NOTICE.bin), which the distribution ships
-as `LICENSE` and `NOTICE`. `./gradlew check` fails when that list no longer matches the bundled
-libraries.
+as `LICENSE` and `NOTICE`. `./gradlew check` fails when that list, the license texts or the notices no
+longer match the bundled libraries.

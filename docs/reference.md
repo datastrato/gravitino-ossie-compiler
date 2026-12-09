@@ -32,7 +32,7 @@ per value. `--help` or `-h` after a command prints its options.
 | --- | --- | --- |
 | `--model <path>` | all but `dialects` | Required. A local Ossie model in YAML or JSON. |
 | `--dialect <name>` | `compile`, `explain`, `dimensions` | Required. The target dialect, case-insensitive. |
-| `--metrics <ref>` | `compile`, `explain`, `dimensions` | Repeatable. A metric, such as `orders.total_revenue`. Add `AS alias` to name the output column. |
+| `--metrics <ref>` | `compile`, `explain`, `dimensions` | Repeatable. A metric, such as `orders.total_revenue`. In `compile` and `explain`, add `AS alias` to name the output column; `dimensions` takes the plain metric reference. |
 | `--dimensions <ref>` | `compile`, `explain` | Repeatable. A field, such as `customers.region`, optionally followed by `USING (relationship, ...)` and `AS alias`. |
 | `--filter <expr>` | `compile`, `explain` | A row filter applied before aggregation. |
 | `--filter-using <name>` | `compile`, `explain` | Repeatable. A relationship that selects the filter's path. |
@@ -262,13 +262,14 @@ The `SemanticQuery` constructor takes the [query fields](#query-json) in table o
 | `compile(model, query, dialect)` | A `CompiledQuery`. `getSql()` is the statement and `getColumns()` lists each output name, its model member and its declared type. |
 | `explain(model, query, dialect)` | An `Explanation` whose `getPlan()` is the [Explain](#explain) tree. |
 | `listDimensions(model, metrics, dialect)` | The fields shared by the metrics, each with its path choices. |
-| `listDialects()` | The supported dialect names, in uppercase. |
+| `listDialects()` | A `List<String>` of the supported dialect names, uppercase and in alphabetical order. It is returned directly, not in a `Result`. |
 
-- Every operation returns a `Result`. Check `isSuccess()` first. On success `getValue()` is
-  non-null and `getDiagnostics()` is empty. On failure `getValue()` is null and each diagnostic
-  has a code, a message, and a location and member when available.
-- `getMetadata()` reports the compiler version and the model's declared Ossie version, on success
-  and on failure.
+- `OssieModel.parse`, `compile`, `explain` and `listDimensions` return a `Result` holding the value
+  above. Check `isSuccess()` first. On success `getValue()` is non-null and `getDiagnostics()` is
+  empty. On failure `getValue()` is null and each diagnostic has a code, a message, and a location
+  and member when available.
+- A `Result`'s `getMetadata()` reports the compiler version and the model's declared Ossie version,
+  on success and on failure.
 - A model snapshot and a compiler are immutable and can be shared across threads. Reuse a
   snapshot to share its index.
 - The compiler performs no file or network I/O and does not run SQL. Calls are synchronous and
