@@ -13,5 +13,7 @@ Build and test the Java library with JDK 17 and the Gradle wrapper.
 ./gradlew build
 ```
 
+For installation, query examples and Java embedding, see the [user guide](docs/usage.md).
+
 The library targets Java 8. Its public types are in
 `com.datastrato.gravitino.semantic.compiler.api`.
