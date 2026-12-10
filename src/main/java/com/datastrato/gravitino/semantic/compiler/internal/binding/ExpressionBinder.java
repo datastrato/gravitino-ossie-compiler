@@ -58,7 +58,15 @@ public final class ExpressionBinder {
               "(?<![\\w.$])(" + IDENTIFIER + ")\\.(" + IDENTIFIER + ")"));
   private static final Pattern QUALIFIED_CALL =
       Pattern.compile(
-          "(?:" + TRIVIA + "\\." + TRIVIA + "(?:" + IDENTIFIER + "|" + DOUBLE_QUOTED + "))*+"
+          "(?:"
+              + TRIVIA
+              + "\\."
+              + TRIVIA
+              + "(?:"
+              + IDENTIFIER
+              + "|"
+              + DOUBLE_QUOTED
+              + "))*+"
               + TRIVIA
               + "\\(");
   private final ModelIndex index;
@@ -74,6 +82,16 @@ public final class ExpressionBinder {
   public ExpressionBinder(ModelIndex index, Dialect dialect) {
     this.index = index;
     this.dialect = dialect;
+  }
+
+  /**
+   * Reports target capabilities needed when selecting a semantics-preserving plan.
+   *
+   * @param feature SQL construct used by a planning strategy
+   * @return whether the target supports the construct
+   */
+  public boolean supportsNative(Dialect.SqlFeature feature) {
+    return dialect.supportsNative(feature);
   }
 
   /**
@@ -718,30 +736,41 @@ public final class ExpressionBinder {
    */
   public static SqlNode parseUnbound(
       String text, String location, Dialect dialect, Predicate<String> hasDataset) {
-    Matcher tokens = MODEL_REFERENCE.matcher(text);
-    StringBuffer quoted = new StringBuffer();
     Map<String, List<String>> references = new HashMap<>();
     String prefix = "__ossie_reference_";
     while (text.toLowerCase(Locale.ROOT).contains(prefix)) {
       prefix += "_";
     }
-    while (tokens.find()) {
-      String dataset = tokens.group(1);
-      if (dataset != null && hasDataset.test(dataset)) {
-        String field = tokens.group(2);
-        String replacement;
-        if (QUALIFIED_CALL.matcher(text).region(tokens.end(), text.length()).lookingAt()) {
-          replacement = dialect.quoteIdentifier(dataset) + "." + dialect.quoteIdentifier(field);
-        } else {
-          // Model references may contain SQL keywords. Let the parser read a plain identifier
-          // and restore both original unquoted parts before binding or comparing syntax trees.
-          replacement = prefix + references.size();
-          references.put(replacement, Arrays.asList(dataset, field));
-        }
-        tokens.appendReplacement(quoted, Matcher.quoteReplacement(replacement));
-      }
-    }
-    SqlNode parsed = dialect.parseExpression(tokens.appendTail(quoted).toString(), location);
+    String markerPrefix = prefix;
+    SqlNode parsed =
+        dialect.parseExpression(
+            text,
+            location,
+            input -> {
+              Matcher tokens = MODEL_REFERENCE.matcher(input);
+              StringBuffer quoted = new StringBuffer();
+              while (tokens.find()) {
+                String dataset = tokens.group(1);
+                if (dataset != null && hasDataset.test(dataset)) {
+                  String field = tokens.group(2);
+                  String replacement;
+                  if (QUALIFIED_CALL
+                      .matcher(input)
+                      .region(tokens.end(), input.length())
+                      .lookingAt()) {
+                    replacement =
+                        dialect.quoteIdentifier(dataset) + "." + dialect.quoteIdentifier(field);
+                  } else {
+                    // Protect model names that are SQL keywords, then restore both original
+                    // unquoted parts before binding or comparing syntax trees.
+                    replacement = markerPrefix + references.size();
+                    references.put(replacement, Arrays.asList(dataset, field));
+                  }
+                  tokens.appendReplacement(quoted, Matcher.quoteReplacement(replacement));
+                }
+              }
+              return tokens.appendTail(quoted).toString();
+            });
     if (references.isEmpty()) {
       return parsed;
     }

@@ -1,0 +1,11 @@
+{
+  "dimensions": [
+    "customers.region"
+  ],
+  "metrics": [
+    "orders.paid_amount",
+    "orders.paid_count",
+    "orders.distinct_paid",
+    "returns.total_returns"
+  ]
+}

@@ -181,6 +181,30 @@ public final class SemanticPlan {
         List<Component> components,
         List<DimensionValue> dimensions,
         boolean anchor) {
+      this(homeDataset, joins, keyRelation, filter, components, dimensions, anchor, true);
+    }
+
+    /**
+     * Creates a branch, disabling correlated dimension lookups when the target cannot render them.
+     *
+     * @param homeDataset dataset the branch reads
+     * @param joins relationship steps
+     * @param keyRelation general deduplication inputs
+     * @param filter row filter
+     * @param components aggregate components
+     * @param dimensions grouping dimensions
+     * @param anchor whether this supplies dimension-only rows
+     * @param dimensionLookups whether correlated dimension-side deduplication is available
+     */
+    public Branch(
+        String homeDataset,
+        List<JoinStep> joins,
+        @Nullable KeyRelation keyRelation,
+        @Nullable BoundExpression filter,
+        List<Component> components,
+        List<DimensionValue> dimensions,
+        boolean anchor,
+        boolean dimensionLookups) {
       this.homeDataset = homeDataset;
       this.joins = immutable(joins);
       this.filter = filter;
@@ -196,7 +220,7 @@ public final class SemanticPlan {
                   .anyMatch(
                       dim -> !BoundExpression.deterministic(dim.getExpression().getPhysical()));
       this.lookups =
-          requiresOriginalRows
+          requiresOriginalRows || !dimensionLookups
               ? Collections.emptyList()
               : DimensionLookup.plan(this.joins, dimensions, joinedFilter);
       this.keyRelation = !anchor && lookups.isEmpty() ? keyRelation : null;

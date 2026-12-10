@@ -621,7 +621,7 @@ interface Dialect {
 }
 ```
 
-The shared SQL generator uses the native form when the adapter supports it, including equivalent spellings. Adapters can reuse Calcite's `SqlDialect` for capability checks and NULL ordering. When a native form is unavailable, the generator applies a tested rewrite that preserves the result or reports `E_SQL_GENERATION` with the dialect and the operation.
+The shared SQL generator uses the native form when the adapter supports it, including equivalent spellings. Adapters can reuse Calcite's `SqlDialect` for capability checks and NULL ordering. When a native form is unavailable, the generator applies a tested rewrite that preserves the result or reports `E_SQL_GENERATION` with the dialect and the operation. The expression parsing overload accepts the binder's model-reference rewrite as a callback. An adapter can normalize native literals before this callback; StarRocks uses it to keep escaped string contents out of name resolution while retaining the shared Calcite tree.
 
 | Operation | SQL generation |
 | --- | --- |
@@ -632,6 +632,23 @@ Model relationship joins compare each pair of key fields with `=`, so a NULL hom
 
 Query values are rendered as literals through the dialect, never by joining strings. Filters, aggregates, the combination, and the final projection stay at the stages the plan defines.
 
+#### Correlated derived tables
+
+`Dialect.SqlFeature.LATERAL_SUBQUERY` describes whether the engine can render correlated
+derived tables. The planner passes this capability to each branch. When unavailable, branches
+skip dimension-side lookups and use the existing fact-row deduplication strategy. The choice is
+visible in Explain and does not depend on an engine name in the shared planner. Trino retains
+its dimension lookup optimization. StarRocks declares this capability unavailable; its adapter
+evaluates deterministic builtin aggregate formulas over an uncorrelated empty input when
+a missing branch needs its empty-set result. Expressions that cannot safely be evaluated
+eagerly retain the guarded strategy and require a supported target form.
+
+The adapter validates input and generated SQL with the pinned official StarRocks 4.1.4
+grammar. Native constructs retain structured operands for shared binding and planning.
+`Dialect.samplesWholeFields()` lets source projection sample an entire volatile field once
+per physical source row, preserving conditional guards and lambda scope. The StarRocks
+guide describes native aggregate FILTER rewrites and the execution checks.
+
 #### Trino expression compatibility
 
 The Trino adapter enables explicit row constructors in Calcite and renders each row node as `ROW(...)`. It represents postfix `AT TIME ZONE` as a distinct operator in the SQL tree so the zone applies to the same operand after rendering, including inside a lambda or a nested row.
@@ -640,7 +657,7 @@ The parser bundled with `trinodb/trino:478` produced the same syntax tree for th
 
 ### Supported Dialects
 
-A release supports a dialect after it passes the [golden suite](#testing) for all core query behavior in that release, each extension it advertises, and its native expression cases. The production compiler lists and accepts only those dialects. Phase 1 targets Trino. The Spark adapter exercises the interface in tests. A Phase 1 production request specifying Spark returns `E_UNSUPPORTED_DIALECT`.
+A release supports a dialect after it passes the [golden suite](#testing) for all core query behavior in that release, each extension it advertises, and its native expression cases. The production compiler lists and accepts only those dialects. The compiler ships Trino and a StarRocks adapter. The [StarRocks guide](../docs/starrocks.md) records its tested subset, execution checks and remaining restrictions. The Spark adapter exercises the interface in tests. A Phase 1 production request specifying Spark returns `E_UNSUPPORTED_DIALECT`.
 
 ### Components and Modules
 

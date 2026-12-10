@@ -6,7 +6,11 @@ package com.datastrato.gravitino.semantic.compiler.internal.sql;
 import static com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder.POS;
 
 import com.datastrato.gravitino.semantic.compiler.internal.sql.Dialect.SqlFeature;
+import com.google.common.collect.ImmutableSet;
+import java.util.Locale;
+import java.util.Set;
 import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
@@ -16,7 +20,10 @@ import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.util.SqlShuttle;
 
 /** Equivalent SQL operations for dialects without a native spelling. */
-final class DialectRewrites {
+public final class DialectRewrites {
+  private static final Set<String> CONDITIONAL_AGGREGATES =
+      ImmutableSet.of("SUM", "COUNT", "AVG", "MIN", "MAX");
+
   private DialectRewrites() {}
 
   static void sort(
@@ -36,7 +43,14 @@ final class DialectRewrites {
     keys.add(descending ? SqlStdOperatorTable.DESC.createCall(POS, key) : key);
   }
 
-  static SqlNode aggregates(Dialect dialect, SqlNode node) {
+  /**
+   * Rewrites aggregate filters when the target lacks a native spelling.
+   *
+   * @param dialect target capabilities and diagnostic name
+   * @param node expression or query tree
+   * @return the original tree or an equivalent conditional aggregate tree
+   */
+  public static SqlNode aggregates(Dialect dialect, SqlNode node) {
     if (dialect.supportsNative(SqlFeature.AGGREGATE_FILTER)) {
       return node;
     }
@@ -48,7 +62,11 @@ final class DialectRewrites {
               return super.visit(call);
             }
             SqlCall aggregate = call.operand(0);
-            if (!"SUM".equalsIgnoreCase(aggregate.getOperator().getName())
+            if (dialect.supportsAggregateFilter(aggregate)) {
+              return super.visit(call);
+            }
+            if (!CONDITIONAL_AGGREGATES.contains(
+                    aggregate.getOperator().getName().toUpperCase(Locale.ROOT))
                 || aggregate.operandCount() != 1) {
               throw new DialectException(
                   "E_SQL_GENERATION",
@@ -58,12 +76,16 @@ final class DialectRewrites {
                   "sql",
                   null);
             }
+            SqlNode argument = aggregate.operand(0);
+            if (argument instanceof SqlIdentifier && ((SqlIdentifier) argument).isStar()) {
+              argument = SqlLiteral.createExactNumeric("1", POS);
+            }
             SqlNode conditional =
                 SqlCase.createSwitched(
                     POS,
                     null,
                     SqlNodeList.of(call.operand(1)),
-                    SqlNodeList.of(aggregate.operand(0)),
+                    SqlNodeList.of(argument),
                     SqlLiteral.createNull(POS));
             return aggregate
                 .getOperator()

@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: StarRocks pagination.
+fixture: starrocks-retail
+dialects: [starrocks]
+covers:
+- pagination
+- selection
