@@ -37,6 +37,20 @@ class TestCompilerOperations {
   }
 
   @Test
+  void filteredCommonAggregatesKeepTheirEmptyValuesWhenCombiningFacts() throws Exception {
+    var model = load(retail().replace("SUM(amount)", "SUM(amount) FILTER (WHERE amount > 100)"));
+    var selection =
+        query(
+            """
+        {"dimensions":["customers.region"],"metrics":["orders.total_revenue","returns.total_returns"]}
+        """);
+    var compiled = compiler.compile(model, selection, "trino");
+    assertTrue(compiled.isSuccess(), compiled.getDiagnostics().toString());
+    assertFalse(compiled.getValue().getSql().contains("empty_0"), compiled.getValue().getSql());
+    assertFalse(compiled.getValue().getSql().contains("empty_1"), compiled.getValue().getSql());
+  }
+
+  @Test
   void bindsQualifiedAndSinglePartMetricsInTheirOwnScopes() throws Exception {
     var model =
         load(
@@ -181,7 +195,8 @@ metrics:
                   - {name: physical, expression: {dialects: [{dialect: TRINO, expression: 'SUM(source.amount)'}]}}
             """);
     var selection =
-        query("""
+        query(
+            """
             {"metrics":["sales.direct","sales.parenthesized","sales.physical"]}
             """);
     var result = compiler.compile(model, selection, "trino");
@@ -214,7 +229,8 @@ metrics:
                   - {name: top_level, expression: {dialects: [{dialect: TRINO, expression: source.amount}]}}
             """);
     var selection =
-        query("""
+        query(
+            """
             {"dimensions":["sales.direct","sales.parenthesized","sales.top_level"]}
             """);
     var result = compiler.compile(model, selection, "trino");

@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: StarRocks filter.
+fixture: starrocks-retail
+dialects: [starrocks]
+covers:
+- filter
+- selection

@@ -1,0 +1,18 @@
+{
+  "dimensions": [
+    "customers.region"
+  ],
+  "metrics": [
+    "orders.total_revenue",
+    "returns.total_returns"
+  ],
+  "order_by": [
+    {
+      "output": "region",
+      "direction": "ASC",
+      "nulls": "LAST"
+    }
+  ],
+  "limit": 2,
+  "offset": 1
+}

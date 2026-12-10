@@ -18,6 +18,7 @@ import com.datastrato.gravitino.semantic.compiler.api.TestCompilerFactory;
 import com.datastrato.gravitino.semantic.compiler.internal.CompilerGoldenCases.Case;
 import com.datastrato.gravitino.semantic.compiler.internal.planning.PathFinder;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.RestrictedTrinoDialect;
+import com.datastrato.gravitino.semantic.compiler.internal.sql.starrocks.StarRocksDialect;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.trino.TrinoDialect;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
@@ -58,6 +59,11 @@ class TestCompilerGoldens {
   }
 
   private static SemanticQueryCompiler compilerFor(Case c) {
+    if (c.dialect.equals("starrocks")) {
+      return TestCompilerFactory.create(
+          c.manifest.path("pathBudget").asInt(PathFinder.DEFAULT_BUDGET),
+          StarRocksDialect.INSTANCE);
+    }
     return TestCompilerFactory.create(
         c.manifest.path("pathBudget").asInt(PathFinder.DEFAULT_BUDGET),
         c.manifest.path("nativeAggregateFilter").asBoolean(true)

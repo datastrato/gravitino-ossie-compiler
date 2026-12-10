@@ -222,6 +222,12 @@ public final class SqlPlanRenderer {
       String marker = availableAlias("_present_" + i, occupied);
       String emptyAlias = "empty_" + i;
       List<SqlNode> emptyValues = new ArrayList<>();
+      boolean lateralEmpty =
+          branch.getComponents().stream()
+              .anyMatch(
+                  component ->
+                      !dialect.canComputeEmptyAggregateEagerly(
+                          component.getAggregate().getPhysical()));
       SqlNode belongs =
           SqlStdOperatorTable.EQUALS.createCall(
               POS,
@@ -246,9 +252,17 @@ public final class SqlPlanRenderer {
           default:
             // Keep the scalar part (e.g. 100 / COUNT(*)) under the conditional. An
             // uncorrelated subquery in its ELSE branch can still be evaluated eagerly.
-            emptyValues.add(
-                aliased(conditional(identifier(groups, marker), output, aggregate), name));
-            output = identifier(emptyAlias, name);
+            if (lateralEmpty) {
+              emptyValues.add(
+                  aliased(conditional(identifier(groups, marker), output, aggregate), name));
+              output = identifier(emptyAlias, name);
+            } else {
+              emptyValues.add(aliased(aggregate, name));
+              output =
+                  aliased(
+                      conditional(identifier(groups, marker), output, identifier(emptyAlias, name)),
+                      name);
+            }
         }
         columns.add(aliased(value, name));
         outputs.add(output);
@@ -260,10 +274,10 @@ public final class SqlPlanRenderer {
                 .select(
                     emptyValues,
                     SqlLiteral.createBoolean(false, POS),
-                    Collections.emptyList(),
+                    lateralEmpty ? Collections.emptyList() : null,
                     false)
                 .sql();
-        emptyBranches.add(lateral(empty).as(emptyAlias));
+        emptyBranches.add((lateralEmpty ? lateral(empty) : BoundRelation.of(empty)).as(emptyAlias));
       }
     }
     BoundRelation grouped =
@@ -481,6 +495,10 @@ public final class SqlPlanRenderer {
       return "";
     }
     SqlCall call = (SqlCall) node;
+    if (call.getKind() == SqlKind.FILTER) {
+      // Filtering an empty input leaves it empty; use the aggregate's own empty value.
+      return simpleFunctionName(call.operand(0));
+    }
     if (call.getOperator() instanceof SqlUnresolvedFunction) {
       SqlIdentifier name = ((SqlUnresolvedFunction) call.getOperator()).getNameAsId();
       if (!name.isSimple() || name.isComponentQuoted(0)) {

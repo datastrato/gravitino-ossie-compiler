@@ -113,6 +113,32 @@ class TestSemanticCompilerMain {
   }
 
   @Test
+  void compilesStarRocksFromTheCli() throws Exception {
+    Path file = model(MODEL.replace("TRINO", "STARROCKS"));
+    assertEquals(
+        0,
+        run(
+            file,
+            "compile",
+            "--dialect",
+            "starrocks",
+            "--dimensions",
+            "customers.region",
+            "--metrics",
+            "revenue",
+            "--order-by",
+            "revenue DESC NULLS LAST",
+            "--limit",
+            "2",
+            "--offset",
+            "1"));
+    String sql = stdout.toString();
+    assertTrue(sql.contains("`orders`"), sql);
+    assertTrue(sql.contains("LIMIT 2 OFFSET 1"), sql);
+    assertFalse(sql.contains("LATERAL"), sql);
+  }
+
+  @Test
   void failedOutputWritesReturnAnError() throws Exception {
     PrintWriter closed = new PrintWriter(stdout);
     closed.close();
@@ -263,6 +289,7 @@ class TestSemanticCompilerMain {
   void dialectsListsBundledDialects() throws Exception {
     assertEquals(0, run(new String[] {"dialects"}));
     assertTrue(stdout.toString().contains("TRINO"), stdout.toString());
+    assertTrue(stdout.toString().contains("STARROCKS"), stdout.toString());
     assertFalse(stdout.toString().contains("SPARK"), stdout.toString());
   }
 
@@ -293,8 +320,7 @@ class TestSemanticCompilerMain {
     assertCommentedQueryParity(file, "-- include booked orders\r\norders.amount > 0");
 
     assertEquals(
-        2,
-        run(file, "compile", "--metrics", "--filter=" + filter, "--diagnostics-format=json"));
+        2, run(file, "compile", "--metrics", "--filter=" + filter, "--diagnostics-format=json"));
     assertFailure("E_INVALID_INPUT", "cli");
     assertTrue(stderr.toString().contains("Missing value for --metrics"));
   }

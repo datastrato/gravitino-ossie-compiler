@@ -1,0 +1,8 @@
+Ossie Semantic Query Compiler
+Copyright 2026 Datastrato Inc.
+
+This product includes the StarRocks SQL grammar from StarRocks 4.1.4
+(commit 4a9848edf03f5c936dac664b2d52527f48e72eb0):
+Copyright 2021-present StarRocks, Inc. All rights reserved.
+Licensed under the Apache License, Version 2.0.
+https://github.com/StarRocks/starrocks/tree/4.1.4/fe/fe-grammar/src/main/antlr/com/starrocks/grammar

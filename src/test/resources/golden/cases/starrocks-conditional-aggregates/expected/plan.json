@@ -1,0 +1,82 @@
+{
+  "model" : "sales_model",
+  "plan" : {
+    "type" : "OUTPUT",
+    "inputs" : [ {
+      "type" : "METRIC",
+      "inputs" : [ {
+        "type" : "METRIC",
+        "inputs" : [ {
+          "type" : "METRIC",
+          "inputs" : [ {
+            "type" : "METRIC",
+            "inputs" : [ {
+              "type" : "COMBINE",
+              "inputs" : [ {
+                "type" : "BRANCH",
+                "inputs" : [ {
+                  "type" : "AGGREGATE",
+                  "inputs" : [ {
+                    "type" : "ROW_DEDUPLICATION",
+                    "inputs" : [ {
+                      "type" : "JOIN",
+                      "inputs" : [ {
+                        "type" : "DATASET",
+                        "inputs" : [ ],
+                        "dataset" : "orders"
+                      } ],
+                      "relationship" : "orders_to_customers",
+                      "joinType" : "LEFT",
+                      "toDataset" : "customers",
+                      "path" : [ "orders_to_customers" ],
+                      "dimensions" : [ "region" ]
+                    } ],
+                    "fields" : [ "orders.customer_id" ]
+                  } ],
+                  "components" : [ "c0", "c1", "c2" ],
+                  "groupBy" : [ "region" ]
+                } ],
+                "homeDataset" : "orders"
+              }, {
+                "type" : "BRANCH",
+                "inputs" : [ {
+                  "type" : "AGGREGATE",
+                  "inputs" : [ {
+                    "type" : "ROW_DEDUPLICATION",
+                    "inputs" : [ {
+                      "type" : "JOIN",
+                      "inputs" : [ {
+                        "type" : "DATASET",
+                        "inputs" : [ ],
+                        "dataset" : "returns"
+                      } ],
+                      "relationship" : "returns_to_customers",
+                      "joinType" : "LEFT",
+                      "toDataset" : "customers",
+                      "path" : [ "returns_to_customers" ],
+                      "dimensions" : [ "region" ]
+                    } ],
+                    "fields" : [ "returns.customer_id" ]
+                  } ],
+                  "components" : [ "c3" ],
+                  "groupBy" : [ "region" ]
+                } ],
+                "homeDataset" : "returns"
+              } ],
+              "keys" : [ "region" ]
+            } ],
+            "metric" : "orders.paid_amount",
+            "expression" : "SUM(amount) FILTER (WHERE amount >= 100)"
+          } ],
+          "metric" : "orders.paid_count",
+          "expression" : "COUNT(*) FILTER (WHERE amount >= 100)"
+        } ],
+        "metric" : "orders.distinct_paid",
+        "expression" : "COUNT(DISTINCT amount) FILTER (WHERE amount >= 100)"
+      } ],
+      "metric" : "returns.total_returns",
+      "expression" : "SUM(amount)"
+    } ],
+    "columns" : [ "region", "paid_amount", "paid_count", "distinct_paid", "total_returns" ]
+  }
+}

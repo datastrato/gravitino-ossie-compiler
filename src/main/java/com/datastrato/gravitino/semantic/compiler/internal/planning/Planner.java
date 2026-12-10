@@ -20,6 +20,7 @@ import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.Branc
 import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.Component;
 import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.DimensionValue;
 import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.MetricValue;
+import com.datastrato.gravitino.semantic.compiler.internal.sql.Dialect;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
@@ -148,7 +149,8 @@ public final class Planner {
     List<SortKey> sorts = errors.bind(() -> resolveSorts(query, outputs));
     if (!filterDatasets.isEmpty() && !query.getFilterUsing().isEmpty()) {
       selectors.add(
-          home -> validateReachableSelector(home, filterDatasets, query.getFilterUsing(), "filter"));
+          home ->
+              validateReachableSelector(home, filterDatasets, query.getFilterUsing(), "filter"));
     }
     // Declared fields and component homes establish required joins before their SQL is expanded.
     if (!selectors.isEmpty()) {
@@ -578,7 +580,8 @@ public final class Planner {
         predicate,
         components,
         bound,
-        anchor);
+        anchor,
+        binder.supportsNative(Dialect.SqlFeature.LATERAL_SUBQUERY));
   }
 
   private List<String> combineKeys(List<DimensionValue> dimValues) {

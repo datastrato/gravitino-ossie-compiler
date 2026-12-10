@@ -1,0 +1,7 @@
+# Copyright 2026 Datastrato Inc.
+description: StarRocks conditional aggregates.
+fixture: starrocks-retail
+dialects: [starrocks]
+covers:
+- expressions
+- selection

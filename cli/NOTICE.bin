@@ -284,3 +284,11 @@ Copyright 2005-2021 The Apache Software Foundation
 
 This product includes software developed at
 The Apache Software Foundation (http://www.apache.org/).
+
+StarRocks SQL grammar
+--------------------
+This product includes the StarRocks SQL grammar from StarRocks 4.1.4
+(commit 4a9848edf03f5c936dac664b2d52527f48e72eb0):
+Copyright 2021-present StarRocks, Inc. All rights reserved.
+Licensed under the Apache License, Version 2.0.
+https://github.com/StarRocks/starrocks/tree/4.1.4/fe/fe-grammar/src/main/antlr/com/starrocks/grammar

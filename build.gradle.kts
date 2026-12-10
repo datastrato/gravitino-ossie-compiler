@@ -28,7 +28,12 @@ val trinoGrammarSources by configurations.creating {
   isTransitive = false
 }
 
+val starRocksGrammarTool by configurations.creating {
+  isCanBeConsumed = false
+}
+
 dependencies {
+  starRocksGrammarTool(libs.antlr.tool)
   compileOnly(libs.jsr305)
   api(libs.jackson.annotations)
   api(libs.jackson.databind)
@@ -59,8 +64,22 @@ val prepareTrinoGrammar by tasks.registering(Sync::class) {
   into(layout.buildDirectory.dir("generated/sources/trinoGrammar"))
 }
 
+// The pinned official grammar is testable independently of the engine and LineSQL.
+val prepareStarRocksGrammar by tasks.registering(JavaExec::class) {
+  val grammarDirectory = layout.projectDirectory.dir("src/main/antlr/starrocks")
+  val generated = layout.buildDirectory.dir("generated/sources/starRocksGrammar")
+  inputs.dir(grammarDirectory)
+  outputs.dir(generated)
+  classpath = starRocksGrammarTool
+  mainClass.set("org.antlr.v4.Tool")
+  args("-visitor", "-no-listener", "-package",
+      "com.datastrato.gravitino.semantic.compiler.internal.sql.starrocks.grammar",
+      "-o", generated.get().asFile.absolutePath,
+      grammarDirectory.file("StarRocks.g4").asFile.absolutePath)
+}
+sourceSets.main { java.srcDir(prepareStarRocksGrammar) }
 sourceSets.main { java.srcDir(prepareTrinoGrammar) }
-tasks.javadoc { exclude("**/trino/grammar/**") }
+tasks.javadoc { exclude("**/trino/grammar/**", "**/starrocks/grammar/**") }
 
 tasks.processResources {
   val compilerVersion = project.version.toString()
@@ -71,7 +90,7 @@ tasks.processResources {
 }
 
 tasks.jar {
-  from("LICENSE") { into("META-INF") }
+  from(listOf("LICENSE", "NOTICE")) { into("META-INF") }
 }
 
 publishing {
