@@ -123,12 +123,17 @@ generated SQL on Trino 478:
 
 ```sh
 ./gradlew test :cli:installDist
+python3 -m unittest discover -s src/test/python
 python3 src/test/python/trino_acceptance.py
 ```
 
 Pass `--execute-tpcds` to also compare rows for the TPC-DS SF1 cases.
 `python3 src/test/python/tpcds_benchmark.py` measures elapsed time and input bytes against
 hand-written SQL.
+
+Pull requests run the Gradle build, Python unit tests, and full Trino acceptance suite, including
+all TPC-DS SF1 result comparisons. To also run the Parquet performance benchmarks, select
+**Actions → Compiler CI → Run workflow**. The run uploads `tpcds-benchmark.json` as an artifact.
 
 ## License
 
