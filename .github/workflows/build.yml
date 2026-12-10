@@ -1,0 +1,51 @@
+# Copyright 2026 Datastrato Inc.
+name: Compiler CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Build the compiler and test the packaged CLI
+        run: ./gradlew --no-daemon build :cli:installDist
+
+      - name: Run Python unit tests
+        run: |
+          python -m pip install PyYAML==6.0.3
+          python -m unittest discover -s src/test/python
+
+      - name: Run Trino 478 acceptance tests and TPC-DS SF1 comparisons
+        run: python src/test/python/trino_acceptance.py --execute-tpcds
+
+      - name: Run Parquet performance benchmarks
+        id: benchmark
+        if: github.event_name == 'workflow_dispatch'
+        run: python src/test/python/tpcds_benchmark.py
+
+      - name: Upload benchmark report
+        if: ${{ !cancelled() && steps.benchmark.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tpcds-benchmark
+          path: build/tpcds-benchmark.json
+          if-no-files-found: error
