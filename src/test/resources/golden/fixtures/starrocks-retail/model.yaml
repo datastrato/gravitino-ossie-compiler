@@ -1,0 +1,222 @@
+# Copyright 2026 Datastrato Inc.
+version: 0.2.0.dev0
+name: sales_model
+datasets:
+  - name: customers
+    source: starrocks_compiler.customers
+    primary_key: [customer_id]
+    fields:
+      - name: customer_id
+        expression:
+          dialects:
+            - dialect: STARROCKS
+              expression: customer_id
+      - name: region
+        datatype: String
+        expression:
+          dialects:
+            - dialect: STARROCKS
+              expression: region
+  - name: orders
+    source: starrocks_compiler.orders
+    primary_key: [order_id]
+    fields:
+      - name: order_id
+        expression:
+          dialects:
+            - dialect: STARROCKS
+              expression: order_id
+      - name: customer_id
+        expression:
+          dialects:
+            - dialect: STARROCKS
+              expression: o_custkey
+      - name: amount
+        expression:
+          dialects:
+            - dialect: STARROCKS
+              expression: amount
+      - name: adjusted_amount
+        expression: {dialects: [{dialect: STARROCKS, expression: 'ARRAY_SUM(ARRAY_MAP(x -> x + amount, [1, 2]))'}]}
+      - name: random_tag
+        expression: {dialects: [{dialect: STARROCKS, expression: 'UUID()'}]}
+      - name: seeded_random
+        expression: {dialects: [{dialect: STARROCKS, expression: 'RAND(1)'}]}
+      - name: guarded_random
+        expression: {dialects: [{dialect: STARROCKS, expression: "IF(FALSE, RAND(CAST(RAISE_ERROR('unread branch') AS BIGINT)), 1)"}]}
+      - name: random_array
+        expression: {dialects: [{dialect: STARROCKS, expression: 'ARRAY_MAP(x -> RAND(), [1, 2])'}]}
+    metrics:
+      - name: total_revenue
+        expression:
+          dialects:
+            - dialect: STARROCKS
+              expression: SUM(amount)
+      - name: row_count
+        expression: {dialects: [{dialect: STARROCKS, expression: 'COUNT(*)'}]}
+      - name: amount_count
+        expression: {dialects: [{dialect: STARROCKS, expression: 'COUNT(amount)'}]}
+      - name: average_amount
+        expression: {dialects: [{dialect: STARROCKS, expression: 'AVG(amount)'}]}
+      - name: minimum_amount
+        expression: {dialects: [{dialect: STARROCKS, expression: 'MIN(amount)'}]}
+      - name: maximum_amount
+        expression: {dialects: [{dialect: STARROCKS, expression: 'MAX(amount)'}]}
+      - name: distinct_amounts
+        expression: {dialects: [{dialect: STARROCKS, expression: 'COUNT(DISTINCT amount)'}]}
+      - name: paid_amount
+        expression: {dialects: [{dialect: STARROCKS, expression: 'SUM(amount) FILTER (WHERE amount >= 100)'}]}
+      - name: paid_count
+        expression: {dialects: [{dialect: STARROCKS, expression: 'COUNT(*) FILTER (WHERE amount >= 100)'}]}
+      - name: paid_average
+        expression: {dialects: [{dialect: STARROCKS, expression: 'AVG(amount) FILTER (WHERE amount >= 100)'}]}
+      - name: distinct_paid
+        expression: {dialects: [{dialect: STARROCKS, expression: 'COUNT(DISTINCT amount) FILTER (WHERE amount >= 100)'}]}
+      - name: distinct_customers
+        expression: {dialects: [{dialect: STARROCKS, expression: 'BITMAP_UNION_COUNT(TO_BITMAP(order_id))'}]}
+      - name: amount_array
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG(amount ORDER BY amount)"}]}
+      - name: amount_concat
+        expression: {dialects: [{dialect: STARROCKS, expression: "GROUP_CONCAT(CAST(amount AS STRING) ORDER BY amount SEPARATOR ';')"}]}
+      - name: amount_ndv
+        expression: {dialects: [{dialect: STARROCKS, expression: "NDV(amount)"}]}
+      - name: order_hll
+        expression: {dialects: [{dialect: STARROCKS, expression: "HLL_UNION_AGG(HLL_HASH(order_id))"}]}
+      - name: adjusted_total
+        expression: {dialects: [{dialect: STARROCKS, expression: "SUM(adjusted_amount)"}]}
+      - name: tag_value
+        expression: {dialects: [{dialect: STARROCKS, expression: "MIN(random_tag)"}]}
+      - name: tag_count
+        expression: {dialects: [{dialect: STARROCKS, expression: "COUNT(DISTINCT random_tag)"}]}
+      - name: filtered_array
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG(amount) FILTER (WHERE amount >= 100)"}]}
+      - name: seeded_value
+        expression: {dialects: [{dialect: STARROCKS, expression: 'MIN(seeded_random)'}]}
+      - name: guarded_total
+        expression: {dialects: [{dialect: STARROCKS, expression: 'SUM(guarded_random)'}]}
+      - name: array_value
+        expression: {dialects: [{dialect: STARROCKS, expression: 'ANY_VALUE(random_array)'}]}
+      - name: ordered_filtered_array
+        expression: {dialects: [{dialect: STARROCKS, expression: 'ARRAY_AGG(amount ORDER BY amount) FILTER (WHERE amount >= 100)'}]}
+      - name: distinct_filtered_array
+        expression: {dialects: [{dialect: STARROCKS, expression: 'ARRAY_SORT(ARRAY_AGG_DISTINCT(amount) FILTER (WHERE amount >= 100))'}]}
+      - name: null_retaining_array
+        expression: {dialects: [{dialect: STARROCKS, expression: 'ARRAY_AGG(amount ORDER BY amount) FILTER (WHERE amount IS NULL OR amount >= 100)'}]}
+  - name: returns
+    source: starrocks_compiler.returns
+    primary_key: [return_id]
+    fields:
+      - name: return_id
+        expression:
+          dialects:
+            - dialect: STARROCKS
+              expression: return_id
+      - name: customer_id
+        expression:
+          dialects:
+            - dialect: STARROCKS
+              expression: customer_id
+      - name: amount
+        expression:
+          dialects:
+            - dialect: STARROCKS
+              expression: amount
+    metrics:
+      - name: total_returns
+        expression:
+          dialects:
+            - dialect: STARROCKS
+              expression: SUM(amount)
+      - name: nullable_count
+        expression:
+          dialects:
+            - dialect: STARROCKS
+              expression: NULLIF(COUNT(*), 1)
+      - name: return_count
+        expression: {dialects: [{dialect: STARROCKS, expression: 'COUNT(*)'}]}
+  - name: region_names
+    source: starrocks_compiler.region_names
+    fields:
+      - name: region
+        expression: {dialects: [{dialect: STARROCKS, expression: region}]}
+      - name: label
+        expression: {dialects: [{dialect: STARROCKS, expression: label}]}
+  - name: orders_inline
+    source: SELECT order_id, o_custkey, amount FROM starrocks_compiler.orders WHERE amount >= 100
+    fields:
+      - name: customer_id
+        expression: {dialects: [{dialect: STARROCKS, expression: o_custkey}]}
+      - name: amount
+        expression: {dialects: [{dialect: STARROCKS, expression: amount}]}
+    metrics:
+      - name: revenue
+        expression: {dialects: [{dialect: STARROCKS, expression: 'SUM(amount)'}]}
+relationships:
+  - name: orders_to_customers
+    from: orders
+    to: customers
+    from_columns: [customer_id]
+    to_columns: [customer_id]
+  - name: returns_to_customers
+    from: returns
+    to: customers
+    from_columns: [customer_id]
+    to_columns: [customer_id]
+  - name: customers_to_region_names
+    from: customers
+    to: region_names
+    from_columns: [region]
+    to_columns: [region]
+  - name: inline_to_customers
+    from: orders_inline
+    to: customers
+    from_columns: [customer_id]
+    to_columns: [customer_id]
+
+metrics:
+  - name: null_safe_true
+    expression: {dialects: [{dialect: STARROCKS, expression: "NULL <=> NULL"}]}
+  - name: native_datetime
+    expression: {dialects: [{dialect: STARROCKS, expression: "CAST('2026-01-02 03:04:05' AS DATETIME)"}]}
+  - name: native_datetime_literal
+    expression: {dialects: [{dialect: STARROCKS, expression: "DATETIME '2026-01-02 03:04:05'"}]}
+  - name: native_string
+    expression: {dialects: [{dialect: STARROCKS, expression: "CAST(123 AS STRING)"}]}
+  - name: native_backslash
+    expression: {dialects: [{dialect: STARROCKS, expression: "'a\\\\b'"}]}
+  - name: native_apostrophe
+    expression: {dialects: [{dialect: STARROCKS, expression: "'a\\'b'"}]}
+  - name: native_double_quote
+    expression: {dialects: [{dialect: STARROCKS, expression: "\"中文\""}]}
+  - name: native_between
+    expression: {dialects: [{dialect: STARROCKS, expression: "2 BETWEEN 1 AND 3"}]}
+  - name: native_date_trunc
+    expression: {dialects: [{dialect: STARROCKS, expression: "DATE_TRUNC('month', CAST('2026-01-02 03:04:05' AS DATETIME))"}]}
+  - name: native_array
+    expression: {dialects: [{dialect: STARROCKS, expression: "[1, 2, NULL]"}]}
+  - name: native_typed_array
+    expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY<INT>[1, 2]"}]}
+  - name: native_map
+    expression: {dialects: [{dialect: STARROCKS, expression: "MAP{'x': 1, 'y': 2}"}]}
+  - name: native_map_get
+    expression: {dialects: [{dialect: STARROCKS, expression: "MAP{'x': 1}['x']"}]}
+  - name: native_array_map
+    expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_MAP(x -> x + 1, [1, 2])"}]}
+  - name: native_array_filter
+    expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_FILTER(x -> x > 0, [-1, 1])"}]}
+  - name: native_array_slice
+    expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_SLICE([1, 2, 3], 1, 2)"}]}
+  - name: native_json_arrow
+    expression: {dialects: [{dialect: STARROCKS, expression: "CAST(PARSE_JSON('{\"a\":1}') -> 'a' AS BIGINT)"}]}
+  - name: native_decimal256
+    expression: {dialects: [{dialect: STARROCKS, expression: "CAST(1 AS DECIMAL256(50, 2))"}]}
+  - name: native_datetime_micros
+    expression: {dialects: [{dialect: STARROCKS, expression: "DATETIME '2026-01-02 03:04:05.123456'"}]}
+  - name: native_integer_division
+    expression: {dialects: [{dialect: STARROCKS, expression: "3 DIV 2"}]}
+  - name: native_boolean_precedence
+    expression: {dialects: [{dialect: STARROCKS, expression: "TRUE || FALSE AND FALSE"}]}
+  - name: native_bitwise
+    expression: {dialects: [{dialect: STARROCKS, expression: "(5 & 3) | (1 BITSHIFTLEFT 3)"}]}
+  - name: native_date_difference
+    expression: {dialects: [{dialect: STARROCKS, expression: "DATE_DIFF('day', DATE '2026-01-03', DATE '2026-01-01')"}]}
