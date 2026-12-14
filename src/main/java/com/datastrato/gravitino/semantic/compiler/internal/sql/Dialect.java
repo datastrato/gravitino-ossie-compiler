@@ -4,6 +4,7 @@
 package com.datastrato.gravitino.semantic.compiler.internal.sql;
 
 import java.util.List;
+import java.util.function.UnaryOperator;
 import javax.annotation.Nullable;
 import org.apache.calcite.avatica.util.Casing;
 import org.apache.calcite.sql.SqlCall;
@@ -29,7 +30,9 @@ public interface Dialect {
     /** Explicit ordering of nulls. */
     EXPLICIT_NULL_ORDERING,
     /** FILTER on an aggregate call. */
-    AGGREGATE_FILTER
+    AGGREGATE_FILTER,
+    /** Correlated derived tables introduced with LATERAL. */
+    LATERAL_SUBQUERY
   }
 
   /**
@@ -53,6 +56,15 @@ public interface Dialect {
    * @return whether the function can produce a new value on every call with the same arguments
    */
   default boolean isVolatileFunction(SqlCall call) {
+    return false;
+  }
+
+  /**
+   * Keeps conditional guards with volatile field computations during source projection.
+   *
+   * @return whether the dialect samples a complete field instead of extracting volatile calls
+   */
+  default boolean samplesWholeFields() {
     return false;
   }
 
@@ -97,6 +109,28 @@ public interface Dialect {
    */
   default boolean supportsNative(SqlFeature feature) {
     return true;
+  }
+
+  /**
+   * Reports native FILTER support for a specific aggregate, including its modifiers.
+   *
+   * @param aggregate aggregate before applying the filter
+   * @return whether native FILTER preserves this aggregate's semantics
+   */
+  default boolean supportsAggregateFilter(SqlCall aggregate) {
+    return supportsNative(SqlFeature.AGGREGATE_FILTER);
+  }
+
+  /**
+   * Allows an empty-input aggregate to be computed in an uncorrelated one-row relation. A dialect
+   * must only enable this for aggregates whose empty evaluation cannot introduce an error when the
+   * missing-branch value is not read.
+   *
+   * @param aggregate bound aggregate component
+   * @return whether it is safe to compute its empty result eagerly
+   */
+  default boolean canComputeEmptyAggregateEagerly(SqlNode aggregate) {
+    return false;
   }
 
   /**
@@ -169,6 +203,19 @@ public interface Dialect {
    * @return parsed expression
    */
   SqlNode parseExpression(String text, String location);
+
+  /**
+   * Parses an expression while allowing the binder to protect model references. Dialects may
+   * normalize native literal tokens before invoking the rewrite so data is never read as a name.
+   *
+   * @param text expression in the target dialect
+   * @param location diagnostic location
+   * @param references rewrite of model references outside literal tokens
+   * @return parsed expression tree
+   */
+  default SqlNode parseExpression(String text, String location, UnaryOperator<String> references) {
+    return parseExpression(references.apply(text), location);
+  }
 
   /**
    * Renders a node as this dialect writes it.

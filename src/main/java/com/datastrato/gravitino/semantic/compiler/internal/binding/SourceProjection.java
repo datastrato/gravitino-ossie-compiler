@@ -51,6 +51,21 @@ final class SourceProjection {
   }
 
   SqlNode bind(SqlNode expression, Dialect dialect) {
+    if (dialect.samplesWholeFields()) {
+      boolean[] varies = {false};
+      expression.accept(
+          new SqlShuttle() {
+            @Override
+            public SqlNode visit(SqlCall call) {
+              varies[0] |= dialect.isVolatileFunction(call);
+              return super.visit(call);
+            }
+          });
+      if (varies[0]) {
+        // Preserve IF/CASE guards and evaluate the entire field once before join fan-out.
+        return field(expression);
+      }
+    }
     Map<SqlIdentifier, SqlNode> sampled = new IdentityHashMap<>();
     SqlNode value =
         expression.accept(
