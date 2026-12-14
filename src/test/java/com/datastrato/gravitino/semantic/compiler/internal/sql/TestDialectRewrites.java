@@ -25,6 +25,19 @@ class TestDialectRewrites {
   }
 
   @Test
+  void preservesDistinctAndCountStarForConditionalAggregates() {
+    for (String name : java.util.List.of("SUM", "COUNT", "AVG", "MIN", "MAX")) {
+      SqlNode expression =
+          dialect.parseExpression(name + "(DISTINCT v) FILTER (WHERE v > 0)", "metrics");
+      String sql = dialect.render(DialectRewrites.aggregates(dialect, expression));
+      assertTrue(sql.contains("DISTINCT CASE WHEN"), sql);
+      assertTrue(sql.contains("ELSE NULL"), sql);
+    }
+    SqlNode expression = dialect.parseExpression("COUNT(*) FILTER (WHERE v > 0)", "metrics");
+    assertTrue(dialect.render(DialectRewrites.aggregates(dialect, expression)).contains("THEN 1"));
+  }
+
+  @Test
   void rewritesOnlyNullIgnoringAggregatesWithAnEquivalentRule() {
     SqlNode sum = dialect.parseExpression("SUM(v) FILTER (WHERE v > 0)", "metrics");
     assertTrue(

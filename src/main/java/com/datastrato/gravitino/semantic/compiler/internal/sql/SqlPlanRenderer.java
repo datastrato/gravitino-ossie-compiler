@@ -481,6 +481,10 @@ public final class SqlPlanRenderer {
       return "";
     }
     SqlCall call = (SqlCall) node;
+    if (call.getKind() == SqlKind.FILTER) {
+      // Filtering an empty input leaves it empty; use the aggregate's own empty value.
+      return simpleFunctionName(call.operand(0));
+    }
     if (call.getOperator() instanceof SqlUnresolvedFunction) {
       SqlIdentifier name = ((SqlUnresolvedFunction) call.getOperator()).getNameAsId();
       if (!name.isSimple() || name.isComponentQuoted(0)) {
