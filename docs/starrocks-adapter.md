@@ -1,9 +1,9 @@
 # Internal StarRocks adapter
 
 This change adds the native syntax and rendering implementation for StarRocks 4.1.4.
-It depends on the shared dialect capabilities and aggregate rewrites; it does **not** enable
-StarRocks in the default Java API or CLI. That registration and user-facing acceptance are
-a separate change. Existing callers continue to see only Trino.
+It depends on the shared dialect capabilities and aggregate rewrites. The adapter implementation
+was introduced separately from production registration. The subsequent enablement change registers
+StarRocks in the Java API and CLI; see [StarRocks usage](starrocks.md).
 
 ## Components
 
@@ -30,7 +30,8 @@ Grammar and dialect tests cover quoting, native arrays/maps/JSON/lambdas, null-s
 casts, conditional aggregates, classification boundaries and invalid/trailing statements.
 `TestStarRocksAdapterPlanning` injects the adapter through the existing test factory to test binding,
 planning, rendering, Explain and dimension discovery without changing production registration.
-It also verifies that the default API still lists only Trino and rejects the StarRocks target.
+Before enablement, the adapter PR verifies that the default API lists only Trino and rejects
+StarRocks. The enablement PR updates that assertion to verify public registration.
 
 Golden fixtures, the public API/CLI integration suite, engine acceptance runner and user usage
 documentation are introduced by the subsequent enablement change.

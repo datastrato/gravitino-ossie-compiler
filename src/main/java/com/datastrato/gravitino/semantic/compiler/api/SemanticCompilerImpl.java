@@ -16,6 +16,7 @@ import com.datastrato.gravitino.semantic.compiler.internal.sql.Dialect;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectRegistry;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.SqlPlanRenderer;
+import com.datastrato.gravitino.semantic.compiler.internal.sql.starrocks.StarRocksDialect;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.trino.TrinoDialect;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -36,14 +37,14 @@ final class SemanticCompilerImpl implements SemanticQueryCompiler {
   }
 
   SemanticCompilerImpl(int pathBudget) {
-    this(pathBudget, TrinoDialect.INSTANCE);
+    this(pathBudget, TrinoDialect.INSTANCE, StarRocksDialect.INSTANCE);
   }
 
-  SemanticCompilerImpl(int pathBudget, Dialect target) {
+  SemanticCompilerImpl(int pathBudget, Dialect... targets) {
     if (pathBudget < 0) {
       throw new IllegalArgumentException("Path search limit must be nonnegative");
     }
-    this.dialects = new DialectRegistry(target);
+    this.dialects = new DialectRegistry(targets);
     this.pathBudget = pathBudget;
   }
 

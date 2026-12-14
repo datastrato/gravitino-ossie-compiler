@@ -1,0 +1,1054 @@
+[
+  {
+    "name": "shared-dimension",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue",
+        "returns.total_returns"
+      ]
+    },
+    "rows": [
+      [
+        "EAST",
+        440,
+        25
+      ],
+      [
+        "WEST",
+        340,
+        null
+      ],
+      [
+        "NORTH",
+        null,
+        10
+      ],
+      [
+        null,
+        75,
+        5
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "multi-fact-count-empty-group",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.row_count",
+        "returns.return_count"
+      ]
+    },
+    "rows": [
+      [
+        "EAST",
+        4,
+        1
+      ],
+      [
+        "WEST",
+        3,
+        0
+      ],
+      [
+        "NORTH",
+        0,
+        1
+      ],
+      [
+        null,
+        2,
+        1
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "single-fact-aggregates",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue",
+        "orders.row_count",
+        "orders.amount_count",
+        "orders.average_amount",
+        "orders.minimum_amount",
+        "orders.maximum_amount",
+        "orders.distinct_amounts"
+      ]
+    },
+    "rows": [
+      [
+        "EAST",
+        440,
+        4,
+        4,
+        110,
+        40,
+        200,
+        3
+      ],
+      [
+        "WEST",
+        340,
+        3,
+        2,
+        170,
+        40,
+        300,
+        2
+      ],
+      [
+        null,
+        75,
+        2,
+        2,
+        37.5,
+        25,
+        50,
+        2
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "global-aggregates",
+    "query": {
+      "metrics": [
+        "orders.total_revenue",
+        "orders.row_count",
+        "orders.amount_count",
+        "orders.average_amount"
+      ]
+    },
+    "rows": [
+      [
+        815,
+        8,
+        7,
+        {
+          "approx": "116.428571",
+          "abs_tol": "0.000001"
+        }
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "empty-global",
+    "query": {
+      "metrics": [
+        "orders.total_revenue",
+        "orders.row_count",
+        "orders.average_amount",
+        "orders.minimum_amount",
+        "orders.maximum_amount"
+      ],
+      "filter": "FALSE"
+    },
+    "rows": [
+      [
+        null,
+        0,
+        null,
+        null,
+        null
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "empty-grouped",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue"
+      ],
+      "filter": "FALSE"
+    },
+    "rows": [],
+    "ordered": false
+  },
+  {
+    "name": "duplicate-physical-facts",
+    "query": {
+      "dimensions": [
+        "orders.customer_id"
+      ],
+      "metrics": [
+        "orders.total_revenue",
+        "orders.row_count"
+      ],
+      "filter": "orders.customer_id = 'C1'"
+    },
+    "rows": [
+      [
+        "C1",
+        400,
+        3
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "function-filter",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue"
+      ],
+      "filter": "ABS(orders.amount) >= 100"
+    },
+    "rows": [
+      [
+        "EAST",
+        400
+      ],
+      [
+        "WEST",
+        300
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "dimension-filter",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue",
+        "returns.total_returns"
+      ],
+      "filter": "customers.region = 'EAST'"
+    },
+    "rows": [
+      [
+        "EAST",
+        440,
+        25
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "null-dimension-filter",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue",
+        "returns.total_returns"
+      ],
+      "filter": "customers.region IS NULL"
+    },
+    "rows": [
+      [
+        null,
+        75,
+        5
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "inner-join",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue"
+      ],
+      "inner_join": [
+        "orders_to_customers"
+      ]
+    },
+    "rows": [
+      [
+        "EAST",
+        440
+      ],
+      [
+        "WEST",
+        340
+      ],
+      [
+        null,
+        50
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "conditional-aggregates",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.paid_amount",
+        "orders.paid_count",
+        "orders.paid_average",
+        "orders.distinct_paid"
+      ]
+    },
+    "rows": [
+      [
+        "EAST",
+        400,
+        3,
+        {
+          "approx": "133.333333",
+          "abs_tol": "0.000001"
+        },
+        2
+      ],
+      [
+        "WEST",
+        300,
+        1,
+        300,
+        1
+      ],
+      [
+        null,
+        null,
+        0,
+        null,
+        0
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "count-distinct-null-empty",
+    "query": {
+      "metrics": [
+        "orders.distinct_amounts"
+      ],
+      "filter": "FALSE"
+    },
+    "rows": [
+      [
+        0
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "dimension-only",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ]
+    },
+    "rows": [
+      [
+        "EAST"
+      ],
+      [
+        "WEST"
+      ],
+      [
+        "NORTH"
+      ],
+      [
+        null
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "dimension-expression",
+    "query": {
+      "dimensions": [
+        {
+          "expression": "LOWER(customers.region)",
+          "alias": "region"
+        }
+      ],
+      "metrics": [
+        "orders.total_revenue"
+      ],
+      "extensions": [
+        "dimension-expressions"
+      ]
+    },
+    "rows": [
+      [
+        "east",
+        440
+      ],
+      [
+        "west",
+        340
+      ],
+      [
+        null,
+        75
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "pagination",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue",
+        "returns.total_returns"
+      ],
+      "order_by": [
+        {
+          "output": "region",
+          "direction": "ASC",
+          "nulls": "LAST"
+        }
+      ],
+      "limit": 2,
+      "offset": 1
+    },
+    "rows": [
+      [
+        "NORTH",
+        null,
+        10
+      ],
+      [
+        "WEST",
+        340,
+        null
+      ]
+    ],
+    "ordered": true
+  },
+  {
+    "name": "offset-only",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue"
+      ],
+      "order_by": [
+        {
+          "output": "region",
+          "direction": "ASC",
+          "nulls": "FIRST"
+        }
+      ],
+      "offset": 1
+    },
+    "rows": [
+      [
+        "EAST",
+        440
+      ],
+      [
+        "WEST",
+        340
+      ]
+    ],
+    "ordered": true
+  },
+  {
+    "name": "zero-limit",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue"
+      ],
+      "limit": 0
+    },
+    "rows": [],
+    "ordered": false
+  },
+  {
+    "name": "native-null-safe-filter",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue"
+      ],
+      "filter": "customers.region <=> 'EAST'"
+    },
+    "rows": [
+      [
+        "EAST",
+        440
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "double-quoted-string",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue"
+      ],
+      "filter": "customers.region = \"EAST\""
+    },
+    "rows": [
+      [
+        "EAST",
+        440
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "native-bitmap-aggregate",
+    "query": {
+      "metrics": [
+        "orders.distinct_customers"
+      ]
+    },
+    "rows": [
+      [
+        7
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "native-constant-expressions",
+    "query": {
+      "metrics": [
+        "null_safe_true",
+        "native_datetime",
+        "native_datetime_literal",
+        "native_string",
+        "native_backslash",
+        "native_apostrophe",
+        "native_double_quote",
+        "native_between",
+        "native_date_trunc"
+      ]
+    },
+    "rows": [
+      [
+        1,
+        "2026-01-02 03:04:05",
+        "2026-01-02 03:04:05",
+        "123",
+        "a\\b",
+        "a'b",
+        "中文",
+        1,
+        "2026-01-01 00:00:00"
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "multi-fact-conditional-aggregates",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.paid_amount",
+        "orders.paid_count",
+        "returns.total_returns"
+      ]
+    },
+    "rows": [
+      [
+        "EAST",
+        400,
+        3,
+        25
+      ],
+      [
+        "WEST",
+        300,
+        1,
+        null
+      ],
+      [
+        "NORTH",
+        null,
+        0,
+        10
+      ],
+      [
+        null,
+        null,
+        0,
+        5
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "multi-hop-deduplication",
+    "query": {
+      "dimensions": [
+        "region_names.label"
+      ],
+      "metrics": [
+        "orders.total_revenue",
+        "returns.total_returns"
+      ]
+    },
+    "rows": [
+      [
+        "Eastern",
+        440,
+        25
+      ],
+      [
+        "Western",
+        340,
+        null
+      ],
+      [
+        "Northern",
+        null,
+        10
+      ],
+      [
+        null,
+        75,
+        5
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "inline-query-source",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders_inline.revenue"
+      ]
+    },
+    "rows": [
+      [
+        "EAST",
+        400
+      ],
+      [
+        "WEST",
+        300
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "maximum-offset",
+    "query": {
+      "metrics": [
+        "orders.total_revenue"
+      ],
+      "offset": 9223372036854775807
+    },
+    "rows": [],
+    "ordered": false
+  },
+  {
+    "name": "maximum-limit-with-offset",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.total_revenue"
+      ],
+      "order_by": [
+        {
+          "output": "region",
+          "direction": "ASC",
+          "nulls": "LAST"
+        }
+      ],
+      "limit": 9223372036854775807,
+      "offset": 1
+    },
+    "rows": [
+      [
+        "WEST",
+        340
+      ],
+      [
+        null,
+        75
+      ]
+    ],
+    "ordered": true
+  },
+  {
+    "name": "native-complex-expressions",
+    "query": {
+      "metrics": [
+        "native_array",
+        "native_typed_array",
+        "native_map",
+        "native_map_get",
+        "native_array_map",
+        "native_array_filter",
+        "native_array_slice",
+        "native_json_arrow",
+        "native_decimal256",
+        "native_datetime_micros"
+      ]
+    },
+    "rows": [
+      [
+        [
+          1,
+          2,
+          null
+        ],
+        [
+          1,
+          2
+        ],
+        {
+          "x": 1,
+          "y": 2
+        },
+        1,
+        [
+          2,
+          3
+        ],
+        [
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        1,
+        1,
+        "2026-01-02 03:04:05.123456"
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "lambda-field-binding",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.adjusted_total"
+      ],
+      "filter": "orders.amount IS NOT NULL"
+    },
+    "rows": [
+      [
+        "EAST",
+        892
+      ],
+      [
+        "WEST",
+        686
+      ],
+      [
+        null,
+        156
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "native-ordered-aggregates",
+    "query": {
+      "metrics": [
+        "orders.amount_array",
+        "orders.amount_concat"
+      ]
+    },
+    "rows": [
+      [
+        [
+          null,
+          25,
+          40,
+          50,
+          100,
+          100,
+          200,
+          300
+        ],
+        "25.00;40.00;50.00;100.00;100.00;200.00;300.00"
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "native-multi-fact-empty-identities",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.distinct_customers",
+        "orders.amount_ndv",
+        "orders.order_hll",
+        "returns.total_returns"
+      ]
+    },
+    "rows": [
+      [
+        "EAST",
+        3,
+        3,
+        3,
+        25
+      ],
+      [
+        "WEST",
+        3,
+        2,
+        3,
+        null
+      ],
+      [
+        "NORTH",
+        0,
+        0,
+        0,
+        10
+      ],
+      [
+        null,
+        2,
+        2,
+        2,
+        5
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "native-array-multi-fact-empty",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.amount_array",
+        "returns.total_returns"
+      ]
+    },
+    "rows": [
+      [
+        "EAST",
+        [
+          40,
+          100,
+          100,
+          200
+        ],
+        25
+      ],
+      [
+        "WEST",
+        [
+          null,
+          40,
+          300
+        ],
+        null
+      ],
+      [
+        "NORTH",
+        null,
+        10
+      ],
+      [
+        null,
+        [
+          25,
+          50
+        ],
+        5
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "volatile-source-row-identity",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.tag_count"
+      ]
+    },
+    "rows": [
+      [
+        "EAST",
+        4
+      ],
+      [
+        "WEST",
+        3
+      ],
+      [
+        null,
+        2
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "conditional-volatile-field",
+    "query": {
+      "metrics": [
+        "orders.guarded_total"
+      ]
+    },
+    "rows": [
+      [
+        8
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "native-operator-semantics",
+    "query": {
+      "metrics": [
+        "native_integer_division",
+        "native_boolean_precedence",
+        "native_bitwise",
+        "native_date_difference"
+      ]
+    },
+    "rows": [
+      [
+        1,
+        1,
+        9,
+        2
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "array-filter-order-and-null-semantics",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.ordered_filtered_array",
+        "orders.distinct_filtered_array",
+        "orders.null_retaining_array"
+      ]
+    },
+    "rows": [
+      [
+        "EAST",
+        [
+          100,
+          100,
+          200
+        ],
+        [
+          100,
+          200
+        ],
+        [
+          100,
+          100,
+          200
+        ]
+      ],
+      [
+        "WEST",
+        [
+          300
+        ],
+        [
+          300
+        ],
+        [
+          null,
+          300
+        ]
+      ],
+      [
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "array-filter-multi-fact-empty",
+    "query": {
+      "dimensions": [
+        "customers.region"
+      ],
+      "metrics": [
+        "orders.ordered_filtered_array",
+        "returns.total_returns"
+      ]
+    },
+    "rows": [
+      [
+        "EAST",
+        [
+          100,
+          100,
+          200
+        ],
+        25
+      ],
+      [
+        "WEST",
+        [
+          300
+        ],
+        null
+      ],
+      [
+        "NORTH",
+        null,
+        10
+      ],
+      [
+        null,
+        null,
+        5
+      ]
+    ],
+    "ordered": false
+  }
+]
