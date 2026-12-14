@@ -100,6 +100,16 @@ public interface Dialect {
   }
 
   /**
+   * Reports native FILTER support for a specific aggregate, including its modifiers.
+   *
+   * @param aggregate aggregate before applying the filter
+   * @return whether native FILTER preserves this aggregate's semantics
+   */
+  default boolean supportsAggregateFilter(SqlCall aggregate) {
+    return supportsNative(SqlFeature.AGGREGATE_FILTER);
+  }
+
+  /**
    * Parses a declared source as one table identifier or one read-only query.
    *
    * @param source declared table identifier or inline query
