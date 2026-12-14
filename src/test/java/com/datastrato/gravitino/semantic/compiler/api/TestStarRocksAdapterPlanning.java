@@ -32,13 +32,12 @@ class TestStarRocksAdapterPlanning {
   }
 
   @Test
-  void defaultCompilerStillExposesOnlyTrino() throws Exception {
+  void defaultCompilerRegistersStarRocksAlongsideTrino() throws Exception {
     var production = SemanticQueryCompiler.create();
-    assertEquals(List.of("TRINO"), production.listDialects());
+    assertEquals(List.of("STARROCKS", "TRINO"), production.listDialects());
     var request = query("{\"metrics\":[\"orders.total_revenue\"]}");
     var result = production.compile(load(modelText()), request, "starrocks");
-    assertFalse(result.isSuccess());
-    assertEquals("E_UNSUPPORTED_DIALECT", result.getDiagnostics().get(0).getCode());
+    assertTrue(result.isSuccess(), result.getDiagnostics().toString());
   }
 
   @Test
