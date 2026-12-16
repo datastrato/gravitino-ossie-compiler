@@ -189,7 +189,7 @@ not the target compatibility baseline.
 
 The re-split branch passed 525 library tests, 28 CLI tests and all 11 Python unit tests
 (including five result-comparator tests). The earlier 4.1.4 execution run passed all 52 cases
-(50 fixed, three volatile-sampling checks and twelve seeded randomized cases); the community
+(37 fixed, three volatile-sampling checks and twelve seeded randomized cases); the community
 also reproduced that result. This PR reorganization did not rerun the engine: production
 compiler code, execution fixtures and runner are unchanged from the validated implementation.
 Generated SQL and the execution report are written under `build/starrocks-acceptance/` when
