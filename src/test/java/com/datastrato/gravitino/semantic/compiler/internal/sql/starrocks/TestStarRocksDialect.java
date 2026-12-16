@@ -44,6 +44,17 @@ class TestStarRocksDialect {
   }
 
   @Test
+  void unorderedDistinctArrayFiltersPackRowsWithPlainArrayAgg() {
+    for (String function : List.of("ARRAY_AGG_DISTINCT(", "ARRAY_AGG(DISTINCT ")) {
+      String sql = render(function + "amount) FILTER (WHERE amount > 100)");
+      assertTrue(sql.contains("ARRAY_AGG(ROW("), sql);
+      assertTrue(sql.contains("ARRAY_DISTINCT("), sql);
+      assertFalse(sql.contains("ARRAY_AGG_DISTINCT("), sql);
+      assertFalse(sql.contains("ARRAY_AGG(DISTINCT"), sql);
+    }
+  }
+
+  @Test
   void orderedDistinctArrayFiltersPreserveOrderingAndStableDeduplication() {
     for (String function : List.of("ARRAY_AGG_DISTINCT(", "ARRAY_AGG(DISTINCT ")) {
       for (String direction : List.of("ASC", "DESC")) {
