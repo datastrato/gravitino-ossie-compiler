@@ -38,27 +38,57 @@ class TestDialectCapabilities {
   }
 
   @Test
+  void rejectsCallerGuardsAroundComplexWholeFieldSamples() throws Exception {
+    var model =
+        load(
+            retail()
+                .replace("expression: amount", "expression: 'deployment_scalar(amount)'")
+                .replace("SUM(amount)", "SUM(IF(source.amount <> 100, amount, 0))"));
+    var result =
+        new SemanticCompilerImpl(10000, new Target(false, true, false))
+            .compile(model, multiFact(), "trino");
+    assertFalse(result.isSuccess());
+    assertEquals("E_SQL_GENERATION", result.getDiagnostics().get(0).getCode());
+  }
+
+  @Test
   void samplesVolatilityWithoutHoistingArithmeticOutOfTheMetricGuard() throws Exception {
-    var model = load(retail()
-        .replace("expression: amount", "expression: 'RAND() + 100 / (amount - 100)'")
-        .replace("SUM(amount)", "SUM(IF(source.amount <> 100, amount, 0))"));
-    var result = new SemanticCompilerImpl(10000, new Target(false, true, false))
-        .compile(model, multiFact(), "trino");
+    var model =
+        load(
+            retail()
+                .replace("expression: amount", "expression: 'RAND() + 100 / (amount - 100)'")
+                .replace("SUM(amount)", "SUM(IF(source.amount <> 100, amount, 0))"));
+    var result =
+        new SemanticCompilerImpl(10000, new Target(false, true, false))
+            .compile(model, multiFact(), "trino");
     assertTrue(result.isSuccess(), result.getDiagnostics().toString());
     String sql = result.getValue().getSql();
     assertTrue(sql.contains("RAND() AS \"_ossie_field_0\""), sql);
     assertTrue(sql.contains("<> 100, \"orders\".\"_ossie_field_0\" + 100 /"), sql);
-
   }
 
   @Test
   void countDoesNotForceAnOtherwiseEagerEmptyAggregateIntoLateral() throws Exception {
-    var model = load(retail().replace("SUM(amount)", "ARRAY_AGG(amount)")
-        .replace("  - name: returns\n", "      - name: order_count\n        expression:\n          dialects:\n            - dialect: TRINO\n              expression: COUNT(*)\n  - name: returns\n"));
-    var query = SemanticQuery.fromJson(new ObjectMapper().readTree(
-        "{\"dimensions\":[\"customers.region\"],\"metrics\":[\"orders.total_revenue\",\"orders.order_count\",\"returns.total_returns\"]}"));
-    var result = new SemanticCompilerImpl(10000, new Target(false, false, true))
-        .compile(model, query, "trino");
+    var model =
+        load(
+            retail()
+                .replace("SUM(amount)", "ARRAY_AGG(amount)")
+                .replace(
+                    "  - name: returns\n",
+                    "      - name: order_count\n"
+                        + "        expression:\n"
+                        + "          dialects:\n"
+                        + "            - dialect: TRINO\n"
+                        + "              expression: COUNT(*)\n"
+                        + "  - name: returns\n"));
+    var query =
+        SemanticQuery.fromJson(
+            new ObjectMapper()
+                .readTree(
+                    "{\"dimensions\":[\"customers.region\"],\"metrics\":[\"orders.total_revenue\",\"orders.order_count\",\"returns.total_returns\"]}"));
+    var result =
+        new SemanticCompilerImpl(10000, new Target(false, false, true))
+            .compile(model, query, "trino");
     assertTrue(result.isSuccess(), result.getDiagnostics().toString());
     assertFalse(result.getValue().getSql().contains("LATERAL"), result.getValue().getSql());
   }

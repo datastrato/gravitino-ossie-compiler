@@ -241,7 +241,7 @@ public final class SqlPlanRenderer {
                   component ->
                       needsEmptyValue(component.getAggregate().getPhysical())
                           && !dialect.canComputeEmptyAggregateEagerly(
-                          component.getAggregate().getPhysical()));
+                              component.getAggregate().getPhysical()));
       SqlNode belongs =
           SqlStdOperatorTable.EQUALS.createCall(
               POS,

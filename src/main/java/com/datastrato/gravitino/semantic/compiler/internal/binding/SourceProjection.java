@@ -31,6 +31,7 @@ final class SourceProjection {
   private final String dataset;
   private final Set<String> columns = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
   private final List<SqlNode> projection = new ArrayList<>();
+  private final Set<String> guardedSamples = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
   private int fields;
   private boolean required;
 
@@ -51,6 +52,24 @@ final class SourceProjection {
   }
 
   SqlNode bind(SqlNode expression, Dialect dialect) {
+    if (dialect.samplesWholeFields()) {
+      boolean[] complex = {false};
+      expression.accept(
+          new SqlShuttle() {
+            @Override
+            public SqlNode visit(SqlCall call) {
+              complex[0] |=
+                  samplesInsideLambda(call, dialect)
+                      || (dialect.isVolatileFunction(call) && call.operandCount() > 0);
+              return super.visit(call);
+            }
+          });
+      if (complex[0]) {
+        SqlIdentifier sample = field(expression);
+        guardedSamples.add(sample.names.get(1));
+        return sample;
+      }
+    }
     Map<SqlIdentifier, SqlNode> sampled = new IdentityHashMap<>();
     SqlNode value =
         expression.accept(
@@ -64,13 +83,6 @@ final class SourceProjection {
                     SqlIdentifier slot = field(call);
                     sampled.put(slot, slot);
                     return slot;
-                  }
-                  if (dialect.samplesWholeFields()) {
-                    throw new com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException(
-                        "E_SQL_GENERATION",
-                        dialect.name() + " cannot preserve guarded evaluation of volatile samples",
-                        "sql",
-                        null);
                   }
                   // A bound or lambda can fail on rows that a surrounding IF never reads.
                   // A nonnull ROW also distinguishes a successful NULL sample from a failure.
@@ -94,6 +106,37 @@ final class SourceProjection {
     // under the caller's IF/CASE and on the matched side of an outer join.
     return CalciteExpressions.mapIdentifiers(
         value, id -> sampled.containsKey(id) ? sampled.get(id) : column(id.names.get(1)));
+  }
+
+  void validateGuards(SqlNode expression, Dialect dialect) {
+    expression.accept(
+        new SqlShuttle() {
+          @Override
+          public SqlNode visit(SqlCall call) {
+            String name = call.getOperator().getName().toUpperCase(java.util.Locale.ROOT);
+            if (call instanceof SqlCase
+                || java.util.Arrays.asList("IF", "IFNULL", "NULLIF", "COALESCE", "AND", "OR")
+                    .contains(name)) {
+              CalciteExpressions.mapIdentifiers(
+                  call,
+                  id -> {
+                    if (id.names.size() == 2
+                        && id.names.get(0).equals(dataset)
+                        && guardedSamples.contains(id.names.get(1))) {
+                      throw new com.datastrato.gravitino.semantic.compiler.internal.sql
+                          .DialectException(
+                          "E_SQL_GENERATION",
+                          dialect.name()
+                              + " cannot preserve caller guards around this volatile field",
+                          "sql",
+                          null);
+                    }
+                    return id;
+                  });
+            }
+            return super.visit(call);
+          }
+        });
   }
 
   private SqlNode sampleError(SqlCall call, Dialect dialect) {

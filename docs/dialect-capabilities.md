@@ -9,12 +9,14 @@ An adapter can opt into eager empty-input evaluation only for formulas that cann
 error on an otherwise unused branch. Those empty aggregates use uncorrelated one-row
 relations. Unknown or potentially failing formulas retain guarded LATERAL evaluation.
 
-`samplesWholeFields()` retains IF/CASE guards around volatile computations and samples the
-complete field once per physical source row. The default retains existing call-level
-sampling. The expression-parser callback lets a native adapter normalize literals before
+`samplesWholeFields()` samples complex volatile fields once per physical source row, retaining
+their internal IF/CASE guards. Argument-free built-ins are sampled separately so arithmetic stays
+under the caller's guards. Caller guards around complex whole-field samples are rejected with
+`E_SQL_GENERATION` when safe deferred evaluation is unavailable. The default retains existing
+call-level sampling. The expression-parser callback lets a native adapter normalize literals before
 model-reference protection, without changing the default parser behavior.
 
 These are internal capabilities, not new query fields or a newly registered engine.
 `TestDialectCapabilities` exercises the alternate strategies using a test-only Trino-backed
 adapter, including the unchanged default, unsafe empty formulas and literal/reference
-boundaries. Run `./gradlew test --tests '*TestDialectCapabilities'` or `./gradlew build`.
+boundaries. Run `./gradlew :test --tests '*TestDialectCapabilities'` or `./gradlew build`.

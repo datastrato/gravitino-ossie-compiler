@@ -230,6 +230,7 @@ public final class ExpressionBinder {
     SqlNode physical =
         bindIdentifiers(
             semantic, ref -> bindField(ref.names.get(0), ref.names.get(1), location).getPhysical());
+    projections.values().forEach(p -> p.validateGuards(physical, dialect));
     kinds.requireKnown(location, null);
     return new BoundExpression(semantic, physical, datasets, text);
   }
@@ -354,6 +355,7 @@ public final class ExpressionBinder {
               }
               return bindField(dataset, field, location).getPhysical();
             });
+    projections.values().forEach(p -> p.validateGuards(physical, dialect));
     if (home == null) {
       callKinds(semantic).requireKnown(location, name);
     } else {
