@@ -144,12 +144,16 @@ def cell(value):
         return None
     if isinstance(value, (date, datetime)):
         return str(value)
+    if isinstance(value, bool):
+        return value
     if isinstance(value, (int, float, Decimal)):
-        return Decimal(str(value)).normalize()
+        return Decimal(str(value))
     return value
 
 
 def same_cell(value, wanted):
+    if isinstance(value, bool) or isinstance(wanted, bool):
+        return isinstance(value, bool) and isinstance(wanted, bool) and value == wanted
     if isinstance(wanted, dict) and "approx" in wanted:
         return value is not None and abs(
             Decimal(str(value)) - Decimal(wanted["approx"])

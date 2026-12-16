@@ -7,6 +7,18 @@ from starrocks_acceptance import same_rows
 
 
 class TestStarRocksResults(unittest.TestCase):
+    def test_high_precision_decimals_are_not_rounded_by_the_context(self):
+        left = Decimal("100000000000000000000000000.01")
+        right = Decimal("100000000000000000000000000.02")
+        self.assertFalse(same_rows([(left,)], [[right]], False))
+        self.assertTrue(same_rows([(left,)], [[Decimal(str(left) + "0")]], False))
+
+    def test_json_booleans_are_distinct_from_numeric_values(self):
+        self.assertTrue(same_rows([("[true, false]",)], [[[True, False]]], False))
+        self.assertFalse(same_rows([("[true, false]",)], [[[1, 0]]], False))
+        self.assertFalse(same_rows([(1,)], [[True]], False))
+        self.assertFalse(same_rows([(True,)], [[1]], False))
+
     def test_numeric_values_preserve_null_and_duplicate_rows(self):
         self.assertTrue(
             same_rows(
