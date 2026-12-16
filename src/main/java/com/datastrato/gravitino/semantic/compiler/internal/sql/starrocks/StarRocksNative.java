@@ -123,7 +123,11 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
           .createCall(null, POS, operands);
     }
     operands[0] = argument;
-    return aggregate.getOperator().createCall(null, POS, operands);
+    // Pack rows with ARRAY_AGG even for the named ARRAY_AGG_DISTINCT spelling. StarRocks
+    // cannot aggregate DISTINCT structs; deduplicate the extracted scalar values afterward.
+    return new SqlUnresolvedFunction(
+            new SqlIdentifier("ARRAY_AGG", POS), null, null, null, null, SqlFunctionCategory.SYSTEM)
+        .createCall(null, POS, operands);
   }
 
   static String bindReferences(String sql, String location, UnaryOperator<String> references) {
