@@ -44,18 +44,45 @@ class TestStarRocksDialect {
   }
 
   @Test
-  void orderedDistinctArrayFiltersCannotSilentlyDiscardTheirSortKeys() {
-    for (String direction : List.of("ASC", "DESC")) {
-      DialectException failure =
-          assertThrows(
-              DialectException.class,
-              () ->
-                  render(
-                      "ARRAY_AGG_DISTINCT(amount ORDER BY amount "
-                          + direction
-                          + ") FILTER (WHERE amount > 100)"));
-      assertEquals("E_SQL_GENERATION", failure.getCode());
+  void orderedDistinctArrayFiltersPreserveOrderingAndStableDeduplication() {
+    for (String function : List.of("ARRAY_AGG_DISTINCT(", "ARRAY_AGG(DISTINCT ")) {
+      for (String direction : List.of("ASC", "DESC")) {
+        for (String nulls : List.of("FIRST", "LAST")) {
+          String sql =
+              render(
+                  function
+                      + "amount ORDER BY amount "
+                      + direction
+                      + " NULLS "
+                      + nulls
+                      + ") FILTER (WHERE amount IS NULL OR amount > 100)");
+          StarRocksNative.query("SELECT " + sql + " FROM t");
+          assertTrue(sql.contains("ORDER BY"), sql);
+          assertTrue(sql.contains(direction), sql);
+          assertTrue(sql.contains("NULLS " + nulls), sql);
+          assertTrue(sql.contains("ARRAY_POSITION"), sql);
+          assertTrue(sql.contains("ARRAY_GENERATE"), sql);
+          assertFalse(sql.contains("ARRAY_DISTINCT("), sql);
+          assertFalse(sql.contains(" FILTER "), sql);
+          assertEquals(1, sql.split("ARRAY_AGG\\(", -1).length - 1, sql);
+        }
+      }
     }
+    String sql =
+        render(
+            "ARRAY_AGG_DISTINCT(amount ORDER BY rank DESC NULLS LAST, amount ASC NULLS FIRST) "
+                + "FILTER (WHERE keep = TRUE)");
+    assertTrue(sql.replaceAll("\\s+", " ").contains("rank DESC NULLS LAST"), sql);
+    assertTrue(sql.replaceAll("\\s+", " ").contains("amount ASC NULLS FIRST"), sql);
+  }
+
+  @Test
+  void distinguishesSortKeysFromLiteralTextAndPreservesImplicitAscendingOrder() {
+    String ordered = render("ARRAY_AGG_DISTINCT(amount ORDER BY amount) FILTER (WHERE TRUE)");
+    assertTrue(ordered.contains("ARRAY_POSITION"), ordered);
+    assertTrue(ordered.contains("ORDER BY"), ordered);
+    String literal = render("ARRAY_AGG_DISTINCT('ORDER BY') FILTER (WHERE TRUE)");
+    assertFalse(literal.contains("ARRAY_POSITION"), literal);
   }
 
   @TestFactory

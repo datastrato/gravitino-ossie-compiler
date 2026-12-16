@@ -52,10 +52,18 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
 
   private static final class Function extends SqlUnresolvedFunction {
     private final boolean aggregate;
+    private final boolean ordered;
+    private final boolean distinct;
 
     Function(SqlIdentifier name, boolean aggregate) {
+      this(name, aggregate, false, false);
+    }
+
+    Function(SqlIdentifier name, boolean aggregate, boolean ordered, boolean distinct) {
       super(name, null, null, null, null, SqlFunctionCategory.USER_DEFINED_FUNCTION);
       this.aggregate = aggregate;
+      this.ordered = ordered;
+      this.distinct = distinct;
     }
 
     @Override
@@ -91,10 +99,31 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
     return aggregate.operand(aggregate.getOperator() instanceof Function ? 1 : 0);
   }
 
-  static SqlNode replaceFirstArgument(SqlCall aggregate, SqlNode argument) {
+  static boolean isDistinct(SqlCall aggregate) {
+    return aggregate.getOperator() instanceof Function
+        ? ((Function) aggregate.getOperator()).distinct
+        : aggregate.getFunctionQuantifier() != null
+            && aggregate
+                    .getFunctionQuantifier()
+                    .symbolValue(org.apache.calcite.sql.SqlSelectKeyword.class)
+                == org.apache.calcite.sql.SqlSelectKeyword.DISTINCT;
+  }
+
+  static boolean isOrdered(SqlCall aggregate) {
+    return aggregate.getOperator() instanceof Function
+        && ((Function) aggregate.getOperator()).ordered;
+  }
+
+  static SqlNode packArrayAggregate(SqlCall aggregate, SqlNode argument) {
     SqlNode[] operands = aggregate.getOperandList().toArray(new SqlNode[0]);
-    operands[aggregate.getOperator() instanceof Function ? 1 : 0] = argument;
-    return aggregate.getOperator().createCall(aggregate.getFunctionQuantifier(), POS, operands);
+    if (aggregate.getOperator() instanceof Function) {
+      operands[0] = SqlLiteral.createCharString("ARRAY_AGG(", POS);
+      operands[1] = argument;
+      return new Function(new SqlIdentifier("ARRAY_AGG", POS), true, isOrdered(aggregate), false)
+          .createCall(null, POS, operands);
+    }
+    operands[0] = argument;
+    return aggregate.getOperator().createCall(null, POS, operands);
   }
 
   static String bindReferences(String sql, String location, UnaryOperator<String> references) {
@@ -134,6 +163,17 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
   }
 
   private static boolean hasNativeOperator(ParseTree tree) {
+    if (tree instanceof StarRocksParser.AggregationFunctionCallContext) {
+      StarRocksParser.AggregationFunctionCallContext call =
+          (StarRocksParser.AggregationFunctionCallContext) tree;
+      StarRocksParser.AggregationFunctionContext aggregate = call.aggregationFunction();
+      String name = aggregate.getStart().getText();
+      if (call.filter() != null
+          && !aggregate.sortItem().isEmpty()
+          && (name.equalsIgnoreCase("ARRAY_AGG") || name.equalsIgnoreCase("ARRAY_AGG_DISTINCT"))) {
+        return true;
+      }
+    }
     if (tree instanceof org.antlr.v4.runtime.tree.TerminalNode) {
       int kind = ((org.antlr.v4.runtime.tree.TerminalNode) tree).getSymbol().getType();
       return kind == StarRocksLexer.LOGICAL_OR || kind == StarRocksLexer.INT_DIV;
@@ -450,7 +490,16 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
               SqlFunctionCategory.USER_DEFINED_FUNCTION)
           .createCall(quantifier, POS, arguments.toArray(new SqlNode[0]));
     }
-    return template(context, new Function(new SqlIdentifier(name, POS), true), false);
+    return template(
+        context,
+        new Function(
+            new SqlIdentifier(name, POS),
+            true,
+            !context.sortItem().isEmpty(),
+            name.equalsIgnoreCase("ARRAY_AGG_DISTINCT")
+                || (context.setQuantifier() != null
+                    && context.setQuantifier().getText().equalsIgnoreCase("DISTINCT"))),
+        false);
   }
 
   @Override

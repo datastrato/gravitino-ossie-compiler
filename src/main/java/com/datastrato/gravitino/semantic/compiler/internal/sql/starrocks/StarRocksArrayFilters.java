@@ -40,30 +40,8 @@ final class StarRocksArrayFilters {
             SqlNode pair = function("ROW", value, call.operand(1));
             boolean distinct =
                 name.equalsIgnoreCase("ARRAY_AGG_DISTINCT")
-                    || (aggregate.getFunctionQuantifier() != null
-                        && aggregate
-                                .getFunctionQuantifier()
-                                .symbolValue(org.apache.calcite.sql.SqlSelectKeyword.class)
-                            == org.apache.calcite.sql.SqlSelectKeyword.DISTINCT);
-            if (distinct
-                && aggregate.toString().toUpperCase(java.util.Locale.ROOT).contains("ORDER BY")) {
-              throw new com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException(
-                  "E_SQL_GENERATION",
-                  "StarRocks cannot preserve ordered distinct ARRAY_AGG FILTER",
-                  "sql",
-                  null);
-            }
-            SqlNode packed =
-                name.equalsIgnoreCase("ARRAY_AGG_DISTINCT")
-                    ? function("ARRAY_AGG", pair)
-                    : StarRocksNative.replaceFirstArgument(aggregate, pair);
-            if (distinct && packed instanceof SqlCall) {
-              SqlCall packedCall = (SqlCall) packed;
-              packed =
-                  packedCall
-                      .getOperator()
-                      .createCall(null, POS, packedCall.getOperandList().toArray(new SqlNode[0]));
-            }
+                    || StarRocksNative.isDistinct(aggregate);
+            SqlNode packed = StarRocksNative.packArrayAggregate(aggregate, pair);
             SqlIdentifier row = new SqlIdentifier("_ossie_filtered_row", POS);
             SqlNode flag =
                 SqlStdOperatorTable.ITEM.createCall(
@@ -82,13 +60,46 @@ final class StarRocksArrayFilters {
             SqlNode values =
                 function("ARRAY_MAP", new SqlLambda(POS, SqlNodeList.of(row), element), filtered);
             if (distinct) {
-              values = function("ARRAY_DISTINCT", values);
+              values =
+                  StarRocksNative.isOrdered(aggregate)
+                      ? stableDistinct(values)
+                      : function("ARRAY_DISTINCT", values);
             }
             // ARRAY_AGG's empty-input result is NULL; [NULL] remains a real retained element.
             return function(
                 "NULLIF", values, SqlStdOperatorTable.ARRAY_VALUE_CONSTRUCTOR.createCall(POS));
           }
         });
+  }
+
+  // ARRAY_DISTINCT may reorder its result. Retain only each value's first position in the
+  // already ordered, filtered array, including a genuine NULL. Bind that array once so volatile
+  // values and ties cannot be evaluated by separate aggregate calls.
+  private static SqlNode stableDistinct(SqlNode values) {
+    SqlIdentifier array = new SqlIdentifier("_ossie_distinct_array", POS);
+    SqlIdentifier value = new SqlIdentifier("_ossie_distinct_value", POS);
+    SqlIdentifier position = new SqlIdentifier("_ossie_distinct_position", POS);
+    SqlNode first =
+        SqlStdOperatorTable.EQUALS.createCall(
+            POS, function("ARRAY_POSITION", array, value), position);
+    SqlNode positions =
+        function(
+            "ARRAY_GENERATE",
+            SqlLiteral.createExactNumeric("1", POS),
+            function("ARRAY_LENGTH", array),
+            SqlLiteral.createExactNumeric("1", POS));
+    SqlNode distinct =
+        function(
+            "ARRAY_FILTER",
+            new SqlLambda(POS, SqlNodeList.of(value, position), first),
+            array,
+            positions);
+    SqlNode once =
+        function(
+            "ARRAY_MAP",
+            new SqlLambda(POS, SqlNodeList.of(array), distinct),
+            SqlStdOperatorTable.ARRAY_VALUE_CONSTRUCTOR.createCall(POS, values));
+    return SqlStdOperatorTable.ITEM.createCall(POS, once, SqlLiteral.createExactNumeric("1", POS));
   }
 
   private static SqlNode function(String name, SqlNode... arguments) {

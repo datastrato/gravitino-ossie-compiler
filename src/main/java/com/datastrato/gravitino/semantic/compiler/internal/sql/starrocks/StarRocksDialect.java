@@ -234,6 +234,12 @@ public final class StarRocksDialect implements Dialect {
           @Override
           public SqlNode visit(SqlCall call) {
             String name = call.getOperator().getName().toUpperCase(Locale.ROOT);
+            if (isBuiltInAggregate(call.getOperator().getNameAsId())
+                && (name.equals("ARRAY_AGG") || name.equals("ARRAY_AGG_DISTINCT"))) {
+              // With no input rows neither values nor sort keys are evaluated. Volatile
+              // arguments do not make this aggregate's NULL empty result unsafe to compute.
+              return call;
+            }
             if (name.equals("RAISE_ERROR")
                 || name.equals("ASSERT_TRUE")
                 || isVolatileFunction(call)
