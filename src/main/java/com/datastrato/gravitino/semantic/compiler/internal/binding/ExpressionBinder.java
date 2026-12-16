@@ -72,6 +72,7 @@ public final class ExpressionBinder {
   private final ModelIndex index;
   private final Dialect dialect;
   private final Map<String, SourceProjection> projections = new HashMap<>();
+  private final List<SqlNode> guardedExpressions = new ArrayList<>();
   private final Map<String, SqlNode> sourceCache = new HashMap<>();
   private final Map<String, BoundExpression> fieldCache = new HashMap<>();
 
@@ -104,6 +105,13 @@ public final class ExpressionBinder {
           dataset, name -> dialect.parseSource(index.sources().get(name)));
     } catch (DialectException e) {
       throw new CompilerFailure(e.getCode(), e.getMessage(), e.getLocation(), e.getMember());
+    }
+  }
+
+  /** Validates SQL-only sampling constraints after semantic planning has succeeded. */
+  public void validateSqlGuards() {
+    for (SqlNode expression : guardedExpressions) {
+      projections.values().forEach(p -> p.validateGuards(expression, dialect));
     }
   }
 
@@ -230,7 +238,7 @@ public final class ExpressionBinder {
     SqlNode physical =
         bindIdentifiers(
             semantic, ref -> bindField(ref.names.get(0), ref.names.get(1), location).getPhysical());
-    projections.values().forEach(p -> p.validateGuards(physical, dialect));
+    guardedExpressions.add(physical);
     kinds.requireKnown(location, null);
     return new BoundExpression(semantic, physical, datasets, text);
   }
@@ -355,7 +363,7 @@ public final class ExpressionBinder {
               }
               return bindField(dataset, field, location).getPhysical();
             });
-    projections.values().forEach(p -> p.validateGuards(physical, dialect));
+    guardedExpressions.add(physical);
     if (home == null) {
       callKinds(semantic).requireKnown(location, name);
     } else {

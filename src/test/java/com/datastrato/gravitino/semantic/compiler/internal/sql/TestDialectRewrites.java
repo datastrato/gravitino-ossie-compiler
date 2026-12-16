@@ -25,6 +25,18 @@ class TestDialectRewrites {
   }
 
   @Test
+  void rejectsNonCountStarRatherThanInventingAnArgument() {
+    for (String name : java.util.List.of("SUM", "AVG", "MIN", "MAX")) {
+      SqlNode expression = dialect.parseExpression(name + "(*) FILTER (WHERE v > 0)", "metrics");
+      assertEquals(
+          "E_SQL_GENERATION",
+          assertThrows(
+                  DialectException.class, () -> DialectRewrites.aggregates(dialect, expression))
+              .getCode());
+    }
+  }
+
+  @Test
   void descendingNullPlacement() {
     SqlNode key = dialect.parseExpression("k", "test");
     SqlNodeList sort = new SqlNodeList(POS);
