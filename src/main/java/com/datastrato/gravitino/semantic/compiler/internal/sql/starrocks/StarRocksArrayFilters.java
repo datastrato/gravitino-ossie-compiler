@@ -45,6 +45,14 @@ final class StarRocksArrayFilters {
                                 .getFunctionQuantifier()
                                 .symbolValue(org.apache.calcite.sql.SqlSelectKeyword.class)
                             == org.apache.calcite.sql.SqlSelectKeyword.DISTINCT);
+            if (distinct
+                && aggregate.toString().toUpperCase(java.util.Locale.ROOT).contains("ORDER BY")) {
+              throw new com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException(
+                  "E_SQL_GENERATION",
+                  "StarRocks cannot preserve ordered distinct ARRAY_AGG FILTER",
+                  "sql",
+                  null);
+            }
             SqlNode packed =
                 name.equalsIgnoreCase("ARRAY_AGG_DISTINCT")
                     ? function("ARRAY_AGG", pair)

@@ -26,6 +26,38 @@ class TestStarRocksDialect {
     return dialect.render(dialect.parseExpression(expression, "test"));
   }
 
+  @Test
+  void nativeFilteredAggregatesExposeLogicalArguments() {
+    for (String expression :
+        List.of(
+            "COUNT(*) FILTER (WHERE amount DIV 2 > 100)",
+            "SUM(amount DIV 2) FILTER (WHERE amount > 0)",
+            "COUNT(DISTINCT amount DIV 2) FILTER (WHERE amount > 0)")) {
+      String sql = render(expression);
+      assertTrue(sql.contains("CASE WHEN"), sql);
+      assertTrue(sql.contains("DIV"), sql);
+      assertFalse(sql.contains("FILTER"), sql);
+    }
+    assertTrue(render("COUNT(*) FILTER (WHERE amount DIV 2 > 100)").contains("THEN 1"));
+    assertTrue(
+        render("COUNT(DISTINCT amount DIV 2) FILTER (WHERE amount > 0)").contains("DISTINCT CASE"));
+  }
+
+  @Test
+  void orderedDistinctArrayFiltersCannotSilentlyDiscardTheirSortKeys() {
+    for (String direction : List.of("ASC", "DESC")) {
+      DialectException failure =
+          assertThrows(
+              DialectException.class,
+              () ->
+                  render(
+                      "ARRAY_AGG_DISTINCT(amount ORDER BY amount "
+                          + direction
+                          + ") FILTER (WHERE amount > 100)"));
+      assertEquals("E_SQL_GENERATION", failure.getCode());
+    }
+  }
+
   @TestFactory
   Stream<DynamicTest> nativeExpressions() {
     // Native expression forms from the official StarRocks 4.1 SQL reference.

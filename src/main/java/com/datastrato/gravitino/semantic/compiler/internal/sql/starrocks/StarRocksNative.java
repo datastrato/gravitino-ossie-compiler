@@ -423,8 +423,34 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
 
   @Override
   public SqlNode visitAggregationFunction(StarRocksParser.AggregationFunctionContext context) {
-    return template(
-        context, new Function(new SqlIdentifier(context.getStart().getText(), POS), true), false);
+    String name = context.getStart().getText();
+    if (java.util.Arrays.asList("COUNT", "SUM", "AVG", "MIN", "MAX")
+        .contains(name.toUpperCase(Locale.ROOT))) {
+      List<SqlNode> arguments = new ArrayList<>();
+      for (StarRocksParser.ExpressionContext argument : context.expression()) {
+        arguments.add(visit(argument));
+      }
+      if (context.ASTERISK_SYMBOL() != null) {
+        arguments.add(SqlIdentifier.star(POS));
+      }
+      SqlLiteral quantifier = null;
+      if (context.setQuantifier() != null) {
+        quantifier =
+            (context.setQuantifier().getText().equalsIgnoreCase("DISTINCT")
+                    ? org.apache.calcite.sql.SqlSelectKeyword.DISTINCT
+                    : org.apache.calcite.sql.SqlSelectKeyword.ALL)
+                .symbol(POS);
+      }
+      return new SqlUnresolvedFunction(
+              new SqlIdentifier(name, POS),
+              null,
+              null,
+              null,
+              null,
+              SqlFunctionCategory.USER_DEFINED_FUNCTION)
+          .createCall(quantifier, POS, arguments.toArray(new SqlNode[0]));
+    }
+    return template(context, new Function(new SqlIdentifier(name, POS), true), false);
   }
 
   @Override
