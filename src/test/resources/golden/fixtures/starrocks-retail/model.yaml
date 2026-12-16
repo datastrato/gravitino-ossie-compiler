@@ -102,6 +102,32 @@ datasets:
         expression: {dialects: [{dialect: STARROCKS, expression: 'ARRAY_SORT(ARRAY_AGG_DISTINCT(amount) FILTER (WHERE amount >= 100))'}]}
       - name: null_retaining_array
         expression: {dialects: [{dialect: STARROCKS, expression: 'ARRAY_AGG(amount ORDER BY amount) FILTER (WHERE amount IS NULL OR amount >= 100)'}]}
+      - name: ordered_distinct_named_asc_first
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG_DISTINCT(amount ORDER BY amount ASC NULLS FIRST) FILTER (WHERE amount IS NULL OR amount >= 100)"}]}
+      - name: ordered_distinct_keyword_asc_first
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG(DISTINCT amount ORDER BY amount ASC NULLS FIRST) FILTER (WHERE amount IS NULL OR amount >= 100)"}]}
+      - name: ordered_distinct_named_asc_last
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG_DISTINCT(amount ORDER BY amount ASC NULLS LAST) FILTER (WHERE amount IS NULL OR amount >= 100)"}]}
+      - name: ordered_distinct_keyword_asc_last
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG(DISTINCT amount ORDER BY amount ASC NULLS LAST) FILTER (WHERE amount IS NULL OR amount >= 100)"}]}
+      - name: ordered_distinct_named_desc_first
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG_DISTINCT(amount ORDER BY amount DESC NULLS FIRST) FILTER (WHERE amount IS NULL OR amount >= 100)"}]}
+      - name: ordered_distinct_keyword_desc_first
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG(DISTINCT amount ORDER BY amount DESC NULLS FIRST) FILTER (WHERE amount IS NULL OR amount >= 100)"}]}
+      - name: ordered_distinct_named_desc_last
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG_DISTINCT(amount ORDER BY amount DESC NULLS LAST) FILTER (WHERE amount IS NULL OR amount >= 100)"}]}
+      - name: ordered_distinct_keyword_desc_last
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG(DISTINCT amount ORDER BY amount DESC NULLS LAST) FILTER (WHERE amount IS NULL OR amount >= 100)"}]}
+      - name: ordered_distinct_false
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG_DISTINCT(amount ORDER BY amount DESC) FILTER (WHERE FALSE)"}]}
+      - name: ordered_distinct_unknown
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG_DISTINCT(amount ORDER BY amount ASC) FILTER (WHERE NULL)"}]}
+      - name: ordered_distinct_only_null
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG_DISTINCT(amount ORDER BY amount DESC) FILTER (WHERE amount IS NULL)"}]}
+      - name: ordered_distinct_other_key
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG_DISTINCT(amount ORDER BY order_id DESC NULLS LAST, amount ASC NULLS FIRST) FILTER (WHERE TRUE)"}]}
+      - name: ordered_distinct_native
+        expression: {dialects: [{dialect: STARROCKS, expression: "ARRAY_AGG_DISTINCT(amount DIV 100 ORDER BY order_id ASC, amount DESC) FILTER (WHERE amount > 0)"}]}
   - name: returns
     source: starrocks_compiler.returns
     primary_key: [return_id]
