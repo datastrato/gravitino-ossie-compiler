@@ -114,51 +114,71 @@ final class SourceProjection {
         value, id -> sampled.containsKey(id) ? sampled.get(id) : column(id.names.get(1)));
   }
 
+  void validateRowFilter(Dialect dialect) {
+    if (!guardedSamples.isEmpty()) {
+      throw guardFailure(dialect);
+    }
+  }
+
   void validateGuards(SqlNode expression, Dialect dialect) {
+    if (guardedSamples.isEmpty()) {
+      return;
+    }
     expression.accept(
         new SqlShuttle() {
+          private int guards;
+
+          private void inspect(SqlNode node, boolean conditional) {
+            if (node == null) {
+              return;
+            }
+            guards += conditional ? 1 : 0;
+            node.accept(this);
+            guards -= conditional ? 1 : 0;
+          }
+
+          @Override
+          public SqlNode visit(SqlIdentifier id) {
+            if (guards > 0
+                && id.names.size() == 2
+                && id.names.get(0).equals(dataset)
+                && guardedSamples.contains(id.names.get(1))) {
+              throw guardFailure(dialect);
+            }
+            return id;
+          }
+
           @Override
           public SqlNode visit(SqlCall call) {
-            String name = call.getOperator().getName().toUpperCase(Locale.ROOT);
-            List<SqlNode> conditional = new ArrayList<>();
             if (call instanceof SqlCase) {
               SqlCase choice = (SqlCase) call;
-              conditional.addAll(choice.getThenOperands().getList());
-              conditional.add(choice.getElseOperand());
-              // The first condition always runs; later conditions may be skipped.
-              conditional.addAll(
-                  choice.getWhenOperands().getList().subList(1, choice.getWhenOperands().size()));
-            } else if (call.getKind() == SqlKind.FILTER) {
-              // FILTER excludes aggregate inputs, including a CASE introduced by its fallback.
-              conditional.add(call.operand(0));
-            } else if (call.operandCount() > 1
-                && Arrays.asList("IF", "IFNULL", "NULLIF", "COALESCE", "AND", "OR")
-                    .contains(name)) {
-              conditional.addAll(call.getOperandList().subList(1, call.operandCount()));
-            }
-            for (SqlNode operand : conditional) {
-              if (operand == null) {
-                continue;
+              inspect(choice.getValueOperand(), false);
+              for (int i = 0; i < choice.getWhenOperands().size(); i++) {
+                inspect(choice.getWhenOperands().get(i), i > 0);
               }
-              CalciteExpressions.mapIdentifiers(
-                  operand,
-                  id -> {
-                    if (id.names.size() == 2
-                        && id.names.get(0).equals(dataset)
-                        && guardedSamples.contains(id.names.get(1))) {
-                      throw new DialectException(
-                          "E_SQL_GENERATION",
-                          dialect.name()
-                              + " cannot preserve caller guards around this volatile field",
-                          "sql",
-                          null);
-                    }
-                    return id;
-                  });
+              inspect(choice.getThenOperands(), true);
+              inspect(choice.getElseOperand(), true);
+            } else {
+              String name = call.getOperator().getName().toUpperCase(Locale.ROOT);
+              boolean shortCircuit =
+                  Arrays.asList("IF", "IFNULL", "NULLIF", "COALESCE", "AND", "OR").contains(name);
+              for (int i = 0; i < call.operandCount(); i++) {
+                inspect(
+                    call.operand(i),
+                    (call.getKind() == SqlKind.FILTER && i == 0) || (shortCircuit && i > 0));
+              }
             }
-            return super.visit(call);
+            return call;
           }
         });
+  }
+
+  private DialectException guardFailure(Dialect dialect) {
+    return new DialectException(
+        "E_SQL_GENERATION",
+        dialect.name() + " cannot preserve caller guards around this volatile field",
+        "sql",
+        null);
   }
 
   private SqlNode sampleError(SqlCall call, Dialect dialect) {
