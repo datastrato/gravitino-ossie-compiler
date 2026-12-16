@@ -97,7 +97,7 @@ loads these resources locally and never connects to StarRocks.
 | Comparisons and operators | [Operators](https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/SELECT/SELECT_WHERE_operator/), [4.1.4 grammar](https://github.com/StarRocks/starrocks/blob/4.1.4/fe/fe-grammar/src/main/antlr/com/starrocks/grammar/StarRocks.g4) | `<=>`, arithmetic, boolean expressions and native operator precedence, including `DIV` and `||`. |
 | Joins | [JOIN](https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/SELECT/SELECT_JOIN/) | Shared relationship planning; repeated keys, unmatched rows, multi-hop paths and INNER JOIN are executed in acceptance. |
 | Aggregates | [GROUP BY](https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/SELECT/SELECT_GROUP_BY/) | Standard aggregates and target-native aggregate classification. Multi-fact bitmap, NDV, HLL and array results retain their own empty-input values. |
-| Aggregate filters | [FILTER](https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/SELECT/SELECT_GROUP_BY/#parameters) | Conditional arguments for SUM/COUNT/AVG/MIN/MAX, including DISTINCT. Arrays use packed values and predicates so excluded rows do not become NULL elements; ARRAY_AGG ordering and genuine NULL elements are retained; ordered distinct filters are rejected explicitly. |
+| Aggregate filters | [FILTER](https://docs.starrocks.io/docs/sql-reference/sql-statements/table_bucket_part_index/SELECT/SELECT_GROUP_BY/#parameters) | Conditional arguments for SUM/COUNT/AVG/MIN/MAX, including DISTINCT. Arrays use packed values and predicates so excluded rows do not become NULL elements; Ordering, DISTINCT and genuine NULL elements are retained, including ordered distinct filters. |
 | Arrays and lambdas | [Array functions](https://docs.starrocks.io/docs/category/array/), [Lambda expressions](https://docs.starrocks.io/docs/sql-reference/sql-functions/Lambda_expression/) | Typed arrays, subscripts, ARRAY_MAP, ARRAY_FILTER and ARRAY_SLICE; lambda scope and source-field binding are checked by actual result tests. |
 | Maps and JSON | [MAP](https://docs.starrocks.io/docs/sql-reference/data-types/semi_structured/Map/), [JSON](https://docs.starrocks.io/docs/sql-reference/data-types/semi_structured/Json/) | Native constructors, map subscripts, PARSE_JSON and JSON arrows. |
 | Casts and time | [CAST](https://docs.starrocks.io/docs/sql-reference/sql-functions/cast/), [DATETIME](https://docs.starrocks.io/docs/sql-reference/data-types/date-types/DATETIME/) | Native types including STRING, LARGEINT, DECIMAL256 and complex casts; DATETIME literals preserve microseconds. DATETIME(p) is not in the 4.1.4 type grammar. |
@@ -127,8 +127,19 @@ can use an uncorrelated empty-input calculation.
 
 Array FILTER lowering keeps `(value, predicate)` together during aggregation, filters the
 packed rows and extracts the values afterwards. This retains a genuine NULL element while
-removing an excluded row. It preserves ordering for ARRAY_AGG and DISTINCT for unordered arrays. Ordered distinct
-array filters return `E_SQL_GENERATION` because preserving both properties is not yet proven. StarRocks 4.1.4's direct
+removing an excluded row. It preserves ordering and DISTINCT, including `ARRAY_AGG_DISTINCT(value ORDER BY ...)`
+and `ARRAY_AGG(DISTINCT value ORDER BY ...)`. Named sort keys, multiple keys, ASC/DESC,
+and explicit NULL placement stay inside the packed ARRAY_AGG. Filtering happens before
+removing duplicate values, so an excluded duplicate cannot hide a retained value.
+
+StarRocks documents that [ARRAY_DISTINCT may reorder its output](https://docs.starrocks.io/docs/sql-reference/sql-functions/array-functions/array_distinct/).
+For ordered arrays the adapter instead retains the first position of every value in the
+sorted, filtered array with ARRAY_POSITION and ARRAY_FILTER; NULL is a searchable value.
+A singleton ARRAY_MAP binds the array once, avoiding repeated aggregate evaluation or
+resampling volatile values. Unordered arrays continue to use ARRAY_DISTINCT. The stable
+path needs linear auxiliary space and can take quadratic time for large arrays; it does
+not impose a silent size limit. Empty/all-excluded inputs remain NULL; retained NULLs
+produce a real array element, with duplicate NULLs reduced to one. StarRocks 4.1.4's direct
 ARRAY_AGG FILTER produces NULL placeholders for excluded rows, so passing the expression
 through directly would not satisfy the compiler's row-filter semantics.
 
@@ -178,8 +189,18 @@ not the target compatibility baseline.
 
 The re-split branch passed 525 library tests, 28 CLI tests and all 11 Python unit tests
 (including five result-comparator tests). The earlier 4.1.4 execution run passed all 52 cases
-(37 fixed, three volatile-sampling checks and twelve seeded randomized cases); the community
+(50 fixed, three volatile-sampling checks and twelve seeded randomized cases); the community
 also reproduced that result. This PR reorganization did not rerun the engine: production
 compiler code, execution fixtures and runner are unchanged from the validated implementation.
 Generated SQL and the execution report are written under `build/starrocks-acceptance/` when
 the commands above are rerun.
+
+
+### Ordered distinct filter regression coverage
+
+The adapter tests cover both spellings, ASC/DESC, NULLS FIRST/LAST, implicit ASC,
+multiple/different sort keys, integer DIV, volatile values, global and multi-fact grouping,
+and parser round-trips of generated SQL. The acceptance fixture adds thirteen cases for
+ordered duplicate values, retained NULLs, FALSE/UNKNOWN filters, other sort keys and DIV.
+These new engine-result expectations have compilation coverage; they were not executed
+against StarRocks as part of the 2026-12-16 update (SQL execution was explicitly excluded).

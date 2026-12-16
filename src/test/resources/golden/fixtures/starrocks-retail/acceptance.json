@@ -1050,5 +1050,242 @@
       ]
     ],
     "ordered": false
+  },
+  {
+    "name": "ordered-distinct-named-asc-first",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_named_asc_first"
+      ]
+    },
+    "rows": [
+      [
+        [
+          null,
+          100,
+          200,
+          300
+        ]
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "ordered-distinct-keyword-asc-first",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_keyword_asc_first"
+      ]
+    },
+    "rows": [
+      [
+        [
+          null,
+          100,
+          200,
+          300
+        ]
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "ordered-distinct-named-asc-last",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_named_asc_last"
+      ]
+    },
+    "rows": [
+      [
+        [
+          100,
+          200,
+          300,
+          null
+        ]
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "ordered-distinct-keyword-asc-last",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_keyword_asc_last"
+      ]
+    },
+    "rows": [
+      [
+        [
+          100,
+          200,
+          300,
+          null
+        ]
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "ordered-distinct-named-desc-first",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_named_desc_first"
+      ]
+    },
+    "rows": [
+      [
+        [
+          null,
+          300,
+          200,
+          100
+        ]
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "ordered-distinct-keyword-desc-first",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_keyword_desc_first"
+      ]
+    },
+    "rows": [
+      [
+        [
+          null,
+          300,
+          200,
+          100
+        ]
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "ordered-distinct-named-desc-last",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_named_desc_last"
+      ]
+    },
+    "rows": [
+      [
+        [
+          300,
+          200,
+          100,
+          null
+        ]
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "ordered-distinct-keyword-desc-last",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_keyword_desc_last"
+      ]
+    },
+    "rows": [
+      [
+        [
+          300,
+          200,
+          100,
+          null
+        ]
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "ordered-distinct-false",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_false"
+      ]
+    },
+    "rows": [
+      [
+        null
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "ordered-distinct-unknown",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_unknown"
+      ]
+    },
+    "rows": [
+      [
+        null
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "ordered-distinct-only-null",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_only_null"
+      ]
+    },
+    "rows": [
+      [
+        [
+          null
+        ]
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "ordered-distinct-other-key",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_other_key"
+      ]
+    },
+    "rows": [
+      [
+        [
+          null,
+          40,
+          25,
+          50,
+          300,
+          200,
+          100
+        ]
+      ]
+    ],
+    "ordered": false
+  },
+  {
+    "name": "ordered-distinct-native",
+    "query": {
+      "metrics": [
+        "orders.ordered_distinct_native"
+      ]
+    },
+    "rows": [
+      [
+        [
+          1,
+          2,
+          3,
+          0
+        ]
+      ]
+    ],
+    "ordered": false
   }
 ]
