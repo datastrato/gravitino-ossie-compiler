@@ -52,6 +52,107 @@ class TestDialectCapabilities {
   }
 
   @Test
+  void sqlGuardFailuresDoNotLeakIntoPlanningOrMaskNameErrors() throws Exception {
+    var model =
+        load(
+            retail()
+                .replace("expression: amount", "expression: 'deployment_scalar(amount)'")
+                .replace("SUM(amount)", "SUM(IF(source.amount <> 100, amount, 0))"));
+    var compiler = new SemanticCompilerImpl(10000, new Target(false, true, false));
+    assertTrue(
+        compiler.listDimensions(model, List.of("orders.total_revenue"), "trino").isSuccess());
+    assertTrue(compiler.explain(model, multiFact(), "trino").isSuccess());
+    var invalid =
+        SemanticQuery.fromJson(
+            new ObjectMapper()
+                .readTree(
+                    "{\"dimensions\":[\"customers.unknown\"],\"metrics\":[\"orders.total_revenue\"]}"));
+    var result = compiler.compile(model, invalid, "trino");
+    assertFalse(result.isSuccess());
+    assertEquals("E_NAME_NOT_FOUND", result.getDiagnostics().get(0).getCode());
+  }
+
+  @Test
+  void zeroArgumentUdfStaysOnWholeFieldPathAcrossAllOperations() throws Exception {
+    var model = load(retail().replace("expression: amount", "expression: 'deployment_scalar()'"));
+    var compiler = new SemanticCompilerImpl(10000, new Target(false, true, false));
+    var result = compiler.compile(model, multiFact(), "trino");
+    assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+    assertFalse(result.getValue().getSql().contains("TRY("));
+    assertTrue(compiler.explain(model, multiFact(), "trino").isSuccess());
+    assertTrue(
+        compiler.listDimensions(model, List.of("orders.total_revenue"), "trino").isSuccess());
+  }
+
+  @Test
+  void filterCannotHoistPotentiallyFailingWholeFieldSample() throws Exception {
+    var model =
+        load(
+            retail()
+                .replace("expression: amount", "expression: 'RANDOM(1) + 100 / (amount - 100)'")
+                .replace("SUM(amount)", "SUM(amount) FILTER (WHERE source.amount <> 100)"));
+    var compiler = new SemanticCompilerImpl(10000, new Target(false, true, false, false));
+    var result = compiler.compile(model, multiFact(), "trino");
+    assertFalse(result.isSuccess());
+    assertEquals("E_SQL_GENERATION", result.getDiagnostics().get(0).getCode());
+    assertTrue(compiler.explain(model, multiFact(), "trino").isSuccess());
+    assertTrue(
+        compiler.listDimensions(model, List.of("orders.total_revenue"), "trino").isSuccess());
+  }
+
+  @Test
+  void unconditionalOperandsOfCallerGuardsRemainSupported() throws Exception {
+    var compiler = new SemanticCompilerImpl(10000, new Target(false, true, false));
+    var query =
+        SemanticQuery.fromJson(
+            new ObjectMapper()
+                .readTree(
+                    "{\"dimensions\":[\"customers.region\"],\"metrics\":[\"orders.total_revenue\"]}"));
+    for (String formula :
+        List.of(
+            "COALESCE(SUM(amount), 0)",
+            "SUM(IF(amount = 0, 1, 0))",
+            "SUM(CASE WHEN amount = 0 THEN 1 ELSE 0 END)")) {
+      var model =
+          load(
+              retail()
+                  .replace("expression: amount", "expression: 'RANDOM(1)'")
+                  .replace("SUM(amount)", formula));
+      var result = compiler.compile(model, query, "trino");
+      assertTrue(result.isSuccess(), formula + result.getDiagnostics());
+    }
+    for (String formula :
+        List.of(
+            "SUM(IF(source.amount = 0, amount, 0))",
+            "SUM(COALESCE(source.amount, amount))",
+            "SUM(CASE WHEN source.amount = 0 THEN amount ELSE 0 END)")) {
+      var model =
+          load(
+              retail()
+                  .replace("expression: amount", "expression: 'RANDOM(1)'")
+                  .replace("SUM(amount)", formula));
+      var result = compiler.compile(model, query, "trino");
+      assertFalse(result.isSuccess(), formula);
+      assertEquals("E_SQL_GENERATION", result.getDiagnostics().get(0).getCode());
+    }
+  }
+
+  @Test
+  void unsafeEmptyResultRequiresLateralCapabilityOnlyDuringCompile() throws Exception {
+    var query =
+        SemanticQuery.fromJson(
+            new ObjectMapper()
+                .readTree(
+                    "{\"dimensions\":[\"customers.region\"],\"metrics\":[\"orders.total_revenue\",\"returns.nullable_count\"]}"));
+    var compiler = new SemanticCompilerImpl(10000, new Target(false, false, true));
+    var model = load(retail());
+    assertTrue(compiler.explain(model, query, "trino").isSuccess());
+    var result = compiler.compile(model, query, "trino");
+    assertFalse(result.isSuccess());
+    assertEquals("E_SQL_GENERATION", result.getDiagnostics().get(0).getCode());
+  }
+
+  @Test
   void samplesVolatilityWithoutHoistingArithmeticOutOfTheMetricGuard() throws Exception {
     var model =
         load(
@@ -181,9 +282,15 @@ class TestDialectCapabilities {
     private final boolean lateral;
     private final boolean whole;
     private final boolean eager;
+    private final boolean filter;
     private final Dialect delegate = TrinoDialect.INSTANCE;
 
     Target(boolean lateral, boolean whole, boolean eager) {
+      this(lateral, whole, eager, true);
+    }
+
+    Target(boolean lateral, boolean whole, boolean eager, boolean filter) {
+      this.filter = filter;
       this.lateral = lateral;
       this.whole = whole;
       this.eager = eager;
@@ -191,7 +298,8 @@ class TestDialectCapabilities {
 
     @Override
     public boolean supportsNative(SqlFeature feature) {
-      return feature != SqlFeature.LATERAL_SUBQUERY || lateral;
+      return (feature != SqlFeature.LATERAL_SUBQUERY || lateral)
+          && (feature != SqlFeature.AGGREGATE_FILTER || filter);
     }
 
     @Override

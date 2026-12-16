@@ -8,15 +8,19 @@ import static com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.Ca
 
 import com.datastrato.gravitino.semantic.compiler.internal.ir.BoundRelation;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.Dialect;
+import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteExpressions;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlIdentifier;
+import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlLambda;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
@@ -60,7 +64,9 @@ final class SourceProjection {
             public SqlNode visit(SqlCall call) {
               complex[0] |=
                   samplesInsideLambda(call, dialect)
-                      || (dialect.isVolatileFunction(call) && call.operandCount() > 0);
+                      || (dialect.isVolatileFunction(call)
+                          && !(call.operandCount() == 0
+                              && dialect.isBuiltInScalar(call.getOperator().getNameAsId())));
               return super.visit(call);
             }
           });
@@ -113,18 +119,34 @@ final class SourceProjection {
         new SqlShuttle() {
           @Override
           public SqlNode visit(SqlCall call) {
-            String name = call.getOperator().getName().toUpperCase(java.util.Locale.ROOT);
-            if (call instanceof SqlCase
-                || java.util.Arrays.asList("IF", "IFNULL", "NULLIF", "COALESCE", "AND", "OR")
+            String name = call.getOperator().getName().toUpperCase(Locale.ROOT);
+            List<SqlNode> conditional = new ArrayList<>();
+            if (call instanceof SqlCase) {
+              SqlCase choice = (SqlCase) call;
+              conditional.addAll(choice.getThenOperands().getList());
+              conditional.add(choice.getElseOperand());
+              // The first condition always runs; later conditions may be skipped.
+              conditional.addAll(
+                  choice.getWhenOperands().getList().subList(1, choice.getWhenOperands().size()));
+            } else if (call.getKind() == SqlKind.FILTER) {
+              // FILTER excludes aggregate inputs, including a CASE introduced by its fallback.
+              conditional.add(call.operand(0));
+            } else if (call.operandCount() > 1
+                && Arrays.asList("IF", "IFNULL", "NULLIF", "COALESCE", "AND", "OR")
                     .contains(name)) {
+              conditional.addAll(call.getOperandList().subList(1, call.operandCount()));
+            }
+            for (SqlNode operand : conditional) {
+              if (operand == null) {
+                continue;
+              }
               CalciteExpressions.mapIdentifiers(
-                  call,
+                  operand,
                   id -> {
                     if (id.names.size() == 2
                         && id.names.get(0).equals(dataset)
                         && guardedSamples.contains(id.names.get(1))) {
-                      throw new com.datastrato.gravitino.semantic.compiler.internal.sql
-                          .DialectException(
+                      throw new DialectException(
                           "E_SQL_GENERATION",
                           dialect.name()
                               + " cannot preserve caller guards around this volatile field",

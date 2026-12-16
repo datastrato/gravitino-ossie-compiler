@@ -242,6 +242,13 @@ public final class SqlPlanRenderer {
                       needsEmptyValue(component.getAggregate().getPhysical())
                           && !dialect.canComputeEmptyAggregateEagerly(
                               component.getAggregate().getPhysical()));
+      if (lateralEmpty && !dialect.supportsNative(Dialect.SqlFeature.LATERAL_SUBQUERY)) {
+        throw new DialectException(
+            "E_SQL_GENERATION",
+            dialect.name() + " cannot safely evaluate the empty aggregate without LATERAL",
+            "sql",
+            null);
+      }
       SqlNode belongs =
           SqlStdOperatorTable.EQUALS.createCall(
               POS,

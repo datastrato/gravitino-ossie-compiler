@@ -12,5 +12,5 @@ when its global FILTER capability is disabled. Filtered common aggregates keep t
 empty-input identity when fact branches are combined: COUNT yields zero; SUM, AVG, MIN and
 MAX yield NULL. No extra correlated empty-input evaluation is required for those calls.
 
-Run `./gradlew test --tests '*TestDialectRewrites' --tests '*TestCompilerOperations'` for the
+Run `./gradlew :test --tests '*TestDialectRewrites' --tests '*TestCompilerOperations'` for the
 fallback and multi-fact regressions, or `./gradlew build` for the complete existing suite.

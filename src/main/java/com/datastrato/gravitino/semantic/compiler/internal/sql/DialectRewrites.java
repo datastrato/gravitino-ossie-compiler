@@ -79,6 +79,10 @@ public final class DialectRewrites {
             }
             SqlNode argument = aggregate.operand(0);
             if (argument instanceof SqlIdentifier && ((SqlIdentifier) argument).isStar()) {
+              if (!aggregate.getOperator().getName().equalsIgnoreCase("COUNT")) {
+                throw new DialectException(
+                    "E_SQL_GENERATION", "Only COUNT supports a star argument", "sql", null);
+              }
               argument = SqlLiteral.createExactNumeric("1", POS);
             }
             SqlNode conditional =
