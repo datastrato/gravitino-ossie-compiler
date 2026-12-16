@@ -175,6 +175,19 @@ public final class SqlPlanRenderer {
     return reused;
   }
 
+  private static boolean needsEmptyValue(SqlNode aggregate) {
+    switch (simpleFunctionName(aggregate)) {
+      case "SUM":
+      case "MIN":
+      case "MAX":
+      case "AVG":
+      case "COUNT":
+        return false;
+      default:
+        return true;
+    }
+  }
+
   private SqlNode combine(SemanticPlan plan) {
     List<Branch> branches = plan.getBranches();
     List<String> keys = plan.getCombineKeys();
@@ -226,7 +239,8 @@ public final class SqlPlanRenderer {
           branch.getComponents().stream()
               .anyMatch(
                   component ->
-                      !dialect.canComputeEmptyAggregateEagerly(
+                      needsEmptyValue(component.getAggregate().getPhysical())
+                          && !dialect.canComputeEmptyAggregateEagerly(
                           component.getAggregate().getPhysical()));
       SqlNode belongs =
           SqlStdOperatorTable.EQUALS.createCall(

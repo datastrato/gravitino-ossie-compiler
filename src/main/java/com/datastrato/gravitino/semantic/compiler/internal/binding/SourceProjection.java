@@ -51,21 +51,6 @@ final class SourceProjection {
   }
 
   SqlNode bind(SqlNode expression, Dialect dialect) {
-    if (dialect.samplesWholeFields()) {
-      boolean[] varies = {false};
-      expression.accept(
-          new SqlShuttle() {
-            @Override
-            public SqlNode visit(SqlCall call) {
-              varies[0] |= dialect.isVolatileFunction(call);
-              return super.visit(call);
-            }
-          });
-      if (varies[0]) {
-        // Preserve IF/CASE guards and evaluate the entire field once before join fan-out.
-        return field(expression);
-      }
-    }
     Map<SqlIdentifier, SqlNode> sampled = new IdentityHashMap<>();
     SqlNode value =
         expression.accept(
@@ -79,6 +64,13 @@ final class SourceProjection {
                     SqlIdentifier slot = field(call);
                     sampled.put(slot, slot);
                     return slot;
+                  }
+                  if (dialect.samplesWholeFields()) {
+                    throw new com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException(
+                        "E_SQL_GENERATION",
+                        dialect.name() + " cannot preserve guarded evaluation of volatile samples",
+                        "sql",
+                        null);
                   }
                   // A bound or lambda can fail on rows that a surrounding IF never reads.
                   // A nonnull ROW also distinguishes a successful NULL sample from a failure.

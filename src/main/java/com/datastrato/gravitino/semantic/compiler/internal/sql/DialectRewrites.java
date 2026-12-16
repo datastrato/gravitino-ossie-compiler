@@ -65,7 +65,8 @@ public final class DialectRewrites {
             if (dialect.supportsAggregateFilter(aggregate)) {
               return super.visit(call);
             }
-            if (!CONDITIONAL_AGGREGATES.contains(
+            if (!dialect.isBuiltInNamespace(aggregate.getOperator().getNameAsId())
+                || !CONDITIONAL_AGGREGATES.contains(
                     aggregate.getOperator().getName().toUpperCase(Locale.ROOT))
                 || aggregate.operandCount() != 1) {
               throw new DialectException(

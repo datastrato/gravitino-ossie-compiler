@@ -16,6 +16,15 @@ class TestDialectRewrites {
   private final Dialect dialect = new RestrictedTrinoDialect();
 
   @Test
+  void rejectsQualifiedAggregateWhoseNullBehaviorIsUnknown() {
+    SqlNode custom = dialect.parseExpression("custom.count(v) FILTER (WHERE v > 0)", "metrics");
+    assertEquals(
+        "E_SQL_GENERATION",
+        assertThrows(DialectException.class, () -> DialectRewrites.aggregates(dialect, custom))
+            .getCode());
+  }
+
+  @Test
   void descendingNullPlacement() {
     SqlNode key = dialect.parseExpression("k", "test");
     SqlNodeList sort = new SqlNodeList(POS);
