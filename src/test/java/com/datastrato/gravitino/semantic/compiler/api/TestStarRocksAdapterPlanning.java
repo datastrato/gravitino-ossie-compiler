@@ -60,6 +60,41 @@ class TestStarRocksAdapterPlanning {
   }
 
   @Test
+  void sharedGuardChecksRemainCompileOnlyWithNativeAdapter() throws Exception {
+    var model =
+        load(
+            modelText()
+                .replace("expression: amount", "expression: 'RANDOM(1) + 100 / (amount - 100)'")
+                .replace("SUM(amount)", "SUM(amount) FILTER (WHERE source.amount <> 100)"));
+    var request =
+        query("{\"dimensions\":[\"customers.region\"],\"metrics\":[\"orders.total_revenue\"]}");
+    var result = adapter.compile(model, request, "starrocks");
+    assertFalse(result.isSuccess());
+    assertEquals("E_SQL_GENERATION", result.getDiagnostics().get(0).getCode());
+    assertTrue(adapter.explain(model, request, "starrocks").isSuccess());
+    assertTrue(
+        adapter.listDimensions(model, List.of("orders.total_revenue"), "starrocks").isSuccess());
+  }
+
+  @Test
+  void nativeAdapterAcceptsUnconditionalSamplesAndZeroArgumentUdfs() throws Exception {
+    for (String field : List.of("RANDOM(1)", "deployment_scalar()")) {
+      var model =
+          load(
+              modelText()
+                  .replace("expression: amount", "expression: '" + field + "'")
+                  .replace("SUM(amount)", "SUM(IF(amount = 0, 1, 0))"));
+      // The IF condition is unconditional, so the sampled value is safe to evaluate eagerly.
+      var request = query("{\"metrics\":[\"orders.total_revenue\"]}");
+      var result = adapter.compile(model, request, "starrocks");
+      assertTrue(result.isSuccess(), field + result.getDiagnostics());
+      assertTrue(adapter.explain(model, request, "starrocks").isSuccess());
+      assertTrue(
+          adapter.listDimensions(model, List.of("orders.total_revenue"), "starrocks").isSuccess());
+    }
+  }
+
+  @Test
   void nativeFieldExpressionsBindPhysicalOperands() throws Exception {
     var model =
         load(
