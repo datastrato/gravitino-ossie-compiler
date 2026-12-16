@@ -72,6 +72,7 @@ public final class ExpressionBinder {
   private final ModelIndex index;
   private final Dialect dialect;
   private final Map<String, SourceProjection> projections = new HashMap<>();
+  private boolean rowFilter;
   private final List<SqlNode> guardedExpressions = new ArrayList<>();
   private final Map<String, SqlNode> sourceCache = new HashMap<>();
   private final Map<String, BoundExpression> fieldCache = new HashMap<>();
@@ -110,6 +111,11 @@ public final class ExpressionBinder {
 
   /** Validates SQL-only sampling constraints after semantic planning has succeeded. */
   public void validateSqlGuards() {
+    if (rowFilter) {
+      // Source projections run before joined filters. Targets without deferred sample errors
+      // cannot safely evaluate a potentially failing whole field on excluded rows.
+      projections.values().forEach(p -> p.validateRowFilter(dialect));
+    }
     for (SqlNode expression : guardedExpressions) {
       projections.values().forEach(p -> p.validateGuards(expression, dialect));
     }
@@ -197,6 +203,7 @@ public final class ExpressionBinder {
     Set<String> metricRefs = new LinkedHashSet<>();
     BindingErrors names = new BindingErrors();
     boolean filter = "filter".equals(location);
+    rowFilter |= filter;
     // Resolve all free names before expanding any model expression. This also preserves
     // the originating dataset when a declared field happens to expand to a literal.
     mapIdentifiers(

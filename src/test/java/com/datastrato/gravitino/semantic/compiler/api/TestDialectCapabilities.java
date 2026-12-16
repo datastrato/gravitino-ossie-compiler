@@ -138,6 +138,41 @@ class TestDialectCapabilities {
   }
 
   @Test
+  void joinedFilterCannotExposeFailuresInExcludedWholeFieldSamples() throws Exception {
+    var model = load(retail().replace("expression: amount", "expression: 'RANDOM(amount - 299)'"));
+    var query =
+        SemanticQuery.fromJson(
+            new ObjectMapper()
+                .readTree(
+                    "{\"metrics\":[\"orders.total_revenue\"],"
+                        + "\"filter\":\"customers.region = 'WEST'\"}"));
+    var whole = new SemanticCompilerImpl(10000, new Target(false, true, false));
+    var result = whole.compile(model, query, "trino");
+    assertFalse(result.isSuccess());
+    assertEquals("E_SQL_GENERATION", result.getDiagnostics().get(0).getCode());
+    assertTrue(whole.explain(model, query, "trino").isSuccess());
+    assertTrue(whole.listDimensions(model, List.of("orders.total_revenue"), "trino").isSuccess());
+    var deferred = new SemanticCompilerImpl(10000, TrinoDialect.INSTANCE);
+    var supported = deferred.compile(model, query, "trino");
+    assertTrue(supported.isSuccess(), supported.getDiagnostics().toString());
+  }
+
+  @Test
+  void wideDisjunctionRemainsSupportedWithoutWholeFieldSamples() throws Exception {
+    var predicates = new ArrayList<String>();
+    for (int i = 0; i < 640; i++) {
+      predicates.add("orders.amount = " + i);
+    }
+    var json = new ObjectMapper().createObjectNode();
+    json.putArray("metrics").add("orders.total_revenue");
+    json.put("filter", String.join(" OR ", predicates));
+    var result =
+        new SemanticCompilerImpl(10000, TrinoDialect.INSTANCE)
+            .compile(load(retail()), SemanticQuery.fromJson(json), "trino");
+    assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+  }
+
+  @Test
   void unsafeEmptyResultRequiresLateralCapabilityOnlyDuringCompile() throws Exception {
     var query =
         SemanticQuery.fromJson(
