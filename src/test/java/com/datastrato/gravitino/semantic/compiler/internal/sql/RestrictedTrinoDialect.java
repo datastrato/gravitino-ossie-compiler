@@ -39,7 +39,7 @@ public final class RestrictedTrinoDialect implements Dialect {
 
   @Override
   public boolean supportsNative(SqlFeature feature) {
-    return false;
+    return feature == SqlFeature.LATERAL_SUBQUERY;
   }
 
   @Override
@@ -66,7 +66,6 @@ public final class RestrictedTrinoDialect implements Dialect {
   public String quoteIdentifier(String name) {
     return TrinoDialect.INSTANCE.quoteIdentifier(name);
   }
-
 
   @Override
   public SqlNode sortKey(SqlNode key, boolean descending, @Nullable Boolean first) {

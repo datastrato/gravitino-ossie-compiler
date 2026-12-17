@@ -61,6 +61,7 @@ public final class SqlPlanRenderer {
 
   private final Dialect dialect;
   private final Function<String, SqlNode> sources;
+  private final Function<Branch, SqlNode> filteredSources;
 
   /**
    * @param dialect target dialect supplying sort keyss
@@ -89,8 +90,21 @@ public final class SqlPlanRenderer {
    * @param sources bound source trees by dataset name
    */
   public SqlPlanRenderer(Dialect dialect, Function<String, SqlNode> sources) {
+    this(dialect, sources, branch -> null);
+  }
+
+  /**
+   * @param dialect target SQL dialect
+   * @param sources bound source trees by dataset name
+   * @param filteredSources optional home source with the branch filter already applied
+   */
+  public SqlPlanRenderer(
+      Dialect dialect,
+      Function<String, SqlNode> sources,
+      Function<Branch, SqlNode> filteredSources) {
     this.dialect = dialect;
     this.sources = sources;
+    this.filteredSources = filteredSources;
   }
 
   /**
@@ -175,6 +189,19 @@ public final class SqlPlanRenderer {
     return reused;
   }
 
+  private static boolean needsEmptyValue(SqlNode aggregate) {
+    switch (simpleFunctionName(aggregate)) {
+      case "SUM":
+      case "MIN":
+      case "MAX":
+      case "AVG":
+      case "COUNT":
+        return false;
+      default:
+        return true;
+    }
+  }
+
   private SqlNode combine(SemanticPlan plan) {
     List<Branch> branches = plan.getBranches();
     List<String> keys = plan.getCombineKeys();
@@ -222,6 +249,20 @@ public final class SqlPlanRenderer {
       String marker = availableAlias("_present_" + i, occupied);
       String emptyAlias = "empty_" + i;
       List<SqlNode> emptyValues = new ArrayList<>();
+      boolean lateralEmpty =
+          branch.getComponents().stream()
+              .anyMatch(
+                  component ->
+                      needsEmptyValue(component.getAggregate().getPhysical())
+                          && !dialect.canComputeEmptyAggregateEagerly(
+                              component.getAggregate().getPhysical()));
+      if (lateralEmpty && !dialect.supportsNative(Dialect.SqlFeature.LATERAL_SUBQUERY)) {
+        throw new DialectException(
+            "E_SQL_GENERATION",
+            dialect.name() + " cannot safely evaluate the empty aggregate without LATERAL",
+            "sql",
+            null);
+      }
       SqlNode belongs =
           SqlStdOperatorTable.EQUALS.createCall(
               POS,
@@ -246,9 +287,17 @@ public final class SqlPlanRenderer {
           default:
             // Keep the scalar part (e.g. 100 / COUNT(*)) under the conditional. An
             // uncorrelated subquery in its ELSE branch can still be evaluated eagerly.
-            emptyValues.add(
-                aliased(conditional(identifier(groups, marker), output, aggregate), name));
-            output = identifier(emptyAlias, name);
+            if (lateralEmpty) {
+              emptyValues.add(
+                  aliased(conditional(identifier(groups, marker), output, aggregate), name));
+              output = identifier(emptyAlias, name);
+            } else {
+              emptyValues.add(aliased(aggregate, name));
+              output =
+                  aliased(
+                      conditional(identifier(groups, marker), output, identifier(emptyAlias, name)),
+                      name);
+            }
         }
         columns.add(aliased(value, name));
         outputs.add(output);
@@ -260,10 +309,10 @@ public final class SqlPlanRenderer {
                 .select(
                     emptyValues,
                     SqlLiteral.createBoolean(false, POS),
-                    Collections.emptyList(),
+                    lateralEmpty ? Collections.emptyList() : null,
                     false)
                 .sql();
-        emptyBranches.add(lateral(empty).as(emptyAlias));
+        emptyBranches.add((lateralEmpty ? lateral(empty) : BoundRelation.of(empty)).as(emptyAlias));
       }
     }
     BoundRelation grouped =
@@ -312,8 +361,10 @@ public final class SqlPlanRenderer {
 
   private SqlNode branchSelect(Branch branch) {
     String home = branch.getHomeDataset();
-    BoundRelation rows = source(home);
-    SqlNode filter = branch.getFilter() == null ? null : branch.getFilter().getPhysical();
+    SqlNode filtered = filteredSources.apply(branch);
+    BoundRelation rows = filtered == null ? source(home) : BoundRelation.of(filtered).as(home);
+    SqlNode filter =
+        filtered != null || branch.getFilter() == null ? null : branch.getFilter().getPhysical();
     List<SqlNode> columns = new ArrayList<>();
     List<SqlNode> grouping = new ArrayList<>();
     List<DimensionLookup> lookups = branch.getLookups();
@@ -481,6 +532,10 @@ public final class SqlPlanRenderer {
       return "";
     }
     SqlCall call = (SqlCall) node;
+    if (call.getKind() == SqlKind.FILTER) {
+      // Filtering an empty input leaves it empty; use the aggregate's own empty value.
+      return simpleFunctionName(call.operand(0));
+    }
     if (call.getOperator() instanceof SqlUnresolvedFunction) {
       SqlIdentifier name = ((SqlUnresolvedFunction) call.getOperator()).getNameAsId();
       if (!name.isSimple() || name.isComponentQuoted(0)) {

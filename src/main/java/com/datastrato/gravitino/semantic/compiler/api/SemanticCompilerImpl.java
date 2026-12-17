@@ -54,7 +54,9 @@ final class SemanticCompilerImpl implements SemanticQueryCompiler {
       ModelIndex index = model.index();
       ExpressionBinder binder = new ExpressionBinder(index, target);
       SemanticPlan plan = plan(index, query, binder);
-      SqlNode sql = new SqlPlanRenderer(target, binder::projectedSource).render(plan);
+      binder.validateSqlGuards(plan);
+      SqlNode sql =
+          new SqlPlanRenderer(target, binder::projectedSource, binder::filteredSource).render(plan);
       List<OutputColumn> columns = new ArrayList<>();
       for (SemanticQuery.Dimension dimension : query.getDimensions()) {
         String reference = dimension.getField();

@@ -12,6 +12,9 @@ import static com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.Ca
 import com.datastrato.gravitino.semantic.compiler.api.OssieModel.DialectExpression;
 import com.datastrato.gravitino.semantic.compiler.api.OssieModel.Member;
 import com.datastrato.gravitino.semantic.compiler.internal.CompilerFailure;
+import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan;
+import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.Branch;
+import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.JoinStep;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.Dialect;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder;
@@ -58,12 +61,21 @@ public final class ExpressionBinder {
               "(?<![\\w.$])(" + IDENTIFIER + ")\\.(" + IDENTIFIER + ")"));
   private static final Pattern QUALIFIED_CALL =
       Pattern.compile(
-          "(?:" + TRIVIA + "\\." + TRIVIA + "(?:" + IDENTIFIER + "|" + DOUBLE_QUOTED + "))*+"
+          "(?:"
+              + TRIVIA
+              + "\\."
+              + TRIVIA
+              + "(?:"
+              + IDENTIFIER
+              + "|"
+              + DOUBLE_QUOTED
+              + "))*+"
               + TRIVIA
               + "\\(");
   private final ModelIndex index;
   private final Dialect dialect;
   private final Map<String, SourceProjection> projections = new HashMap<>();
+  private final List<SqlNode> guardedExpressions = new ArrayList<>();
   private final Map<String, SqlNode> sourceCache = new HashMap<>();
   private final Map<String, BoundExpression> fieldCache = new HashMap<>();
 
@@ -74,6 +86,16 @@ public final class ExpressionBinder {
   public ExpressionBinder(ModelIndex index, Dialect dialect) {
     this.index = index;
     this.dialect = dialect;
+  }
+
+  /**
+   * Reports target capabilities needed when selecting a semantics-preserving plan.
+   *
+   * @param feature SQL construct used by a planning strategy
+   * @return whether the target supports the construct
+   */
+  public boolean supportsNative(Dialect.SqlFeature feature) {
+    return dialect.supportsNative(feature);
   }
 
   /**
@@ -89,6 +111,35 @@ public final class ExpressionBinder {
     }
   }
 
+  /**
+   * Validates SQL-only sampling constraints after semantic planning has succeeded.
+   *
+   * @param plan the joins and filters that consume the projected sources
+   */
+  public void validateSqlGuards(SemanticPlan plan) {
+    if (!dialect.samplesWholeFields()) {
+      return;
+    }
+    for (Branch branch : plan.getBranches()) {
+      for (JoinStep join : branch.getJoins()) {
+        SourceProjection inputs = projections.get(join.getToDataset());
+        if (inputs != null) {
+          inputs.validateRowDiscard(dialect, null);
+        }
+      }
+      SourceProjection home = projections.get(branch.getHomeDataset());
+      boolean innerJoin = branch.getJoins().stream().anyMatch(j -> "INNER".equals(j.getJoinType()));
+      BoundExpression filter = branch.getFilter();
+      if (home != null && (innerJoin || (filter != null && sourceFilter(branch, home) == null))) {
+        home.validateRowDiscard(
+            dialect, branch.getJoins().isEmpty() && filter != null ? filter.getPhysical() : null);
+      }
+    }
+    for (SqlNode expression : guardedExpressions) {
+      projections.values().forEach(p -> p.validateGuards(expression, dialect));
+    }
+  }
+
   private SourceProjection projection(String dataset) {
     return projections.computeIfAbsent(dataset, SourceProjection::new);
   }
@@ -100,7 +151,31 @@ public final class ExpressionBinder {
   public SqlNode projectedSource(String dataset) {
     SqlNode source = bindSource(dataset);
     SourceProjection fields = projections.get(dataset);
-    return fields == null ? source : fields.apply(source);
+    return fields == null ? source : fields.apply(source, null);
+  }
+
+  /**
+   * @param branch branch that reads the source
+   * @return projected home source with its filter applied before sampling, or null when the filter
+   *     must stay at its normal position
+   */
+  @Nullable
+  public SqlNode filteredSource(Branch branch) {
+    String dataset = branch.getHomeDataset();
+    SourceProjection fields = projections.get(dataset);
+    if (fields == null) {
+      return null;
+    }
+    SqlNode filter = sourceFilter(branch, fields);
+    return filter == null ? null : fields.apply(bindSource(dataset), filter);
+  }
+
+  @Nullable
+  private SqlNode sourceFilter(Branch branch, SourceProjection fields) {
+    BoundExpression filter = branch.getFilter();
+    return filter == null || branch.getJoinedFilter() != null
+        ? null
+        : fields.filterBeforeSamples(filter.getPhysical());
   }
 
   /**
@@ -212,6 +287,7 @@ public final class ExpressionBinder {
     SqlNode physical =
         bindIdentifiers(
             semantic, ref -> bindField(ref.names.get(0), ref.names.get(1), location).getPhysical());
+    guardedExpressions.add(physical);
     kinds.requireKnown(location, null);
     return new BoundExpression(semantic, physical, datasets, text);
   }
@@ -336,6 +412,7 @@ public final class ExpressionBinder {
               }
               return bindField(dataset, field, location).getPhysical();
             });
+    guardedExpressions.add(physical);
     if (home == null) {
       callKinds(semantic).requireKnown(location, name);
     } else {
@@ -718,30 +795,41 @@ public final class ExpressionBinder {
    */
   public static SqlNode parseUnbound(
       String text, String location, Dialect dialect, Predicate<String> hasDataset) {
-    Matcher tokens = MODEL_REFERENCE.matcher(text);
-    StringBuffer quoted = new StringBuffer();
     Map<String, List<String>> references = new HashMap<>();
     String prefix = "__ossie_reference_";
     while (text.toLowerCase(Locale.ROOT).contains(prefix)) {
       prefix += "_";
     }
-    while (tokens.find()) {
-      String dataset = tokens.group(1);
-      if (dataset != null && hasDataset.test(dataset)) {
-        String field = tokens.group(2);
-        String replacement;
-        if (QUALIFIED_CALL.matcher(text).region(tokens.end(), text.length()).lookingAt()) {
-          replacement = dialect.quoteIdentifier(dataset) + "." + dialect.quoteIdentifier(field);
-        } else {
-          // Model references may contain SQL keywords. Let the parser read a plain identifier
-          // and restore both original unquoted parts before binding or comparing syntax trees.
-          replacement = prefix + references.size();
-          references.put(replacement, Arrays.asList(dataset, field));
-        }
-        tokens.appendReplacement(quoted, Matcher.quoteReplacement(replacement));
-      }
-    }
-    SqlNode parsed = dialect.parseExpression(tokens.appendTail(quoted).toString(), location);
+    String markerPrefix = prefix;
+    SqlNode parsed =
+        dialect.parseExpression(
+            text,
+            location,
+            input -> {
+              Matcher tokens = MODEL_REFERENCE.matcher(input);
+              StringBuffer quoted = new StringBuffer();
+              while (tokens.find()) {
+                String dataset = tokens.group(1);
+                if (dataset != null && hasDataset.test(dataset)) {
+                  String field = tokens.group(2);
+                  String replacement;
+                  if (QUALIFIED_CALL
+                      .matcher(input)
+                      .region(tokens.end(), input.length())
+                      .lookingAt()) {
+                    replacement =
+                        dialect.quoteIdentifier(dataset) + "." + dialect.quoteIdentifier(field);
+                  } else {
+                    // Protect model names that are SQL keywords, then restore both original
+                    // unquoted parts before binding or comparing syntax trees.
+                    replacement = markerPrefix + references.size();
+                    references.put(replacement, Arrays.asList(dataset, field));
+                  }
+                  tokens.appendReplacement(quoted, Matcher.quoteReplacement(replacement));
+                }
+              }
+              return tokens.appendTail(quoted).toString();
+            });
     if (references.isEmpty()) {
       return parsed;
     }
