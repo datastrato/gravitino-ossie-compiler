@@ -61,6 +61,7 @@ public final class SqlPlanRenderer {
 
   private final Dialect dialect;
   private final Function<String, SqlNode> sources;
+  private final Function<Branch, SqlNode> filteredSources;
 
   /**
    * @param dialect target dialect supplying sort keyss
@@ -89,8 +90,21 @@ public final class SqlPlanRenderer {
    * @param sources bound source trees by dataset name
    */
   public SqlPlanRenderer(Dialect dialect, Function<String, SqlNode> sources) {
+    this(dialect, sources, branch -> null);
+  }
+
+  /**
+   * @param dialect target SQL dialect
+   * @param sources bound source trees by dataset name
+   * @param filteredSources optional home source with the branch filter already applied
+   */
+  public SqlPlanRenderer(
+      Dialect dialect,
+      Function<String, SqlNode> sources,
+      Function<Branch, SqlNode> filteredSources) {
     this.dialect = dialect;
     this.sources = sources;
+    this.filteredSources = filteredSources;
   }
 
   /**
@@ -347,8 +361,10 @@ public final class SqlPlanRenderer {
 
   private SqlNode branchSelect(Branch branch) {
     String home = branch.getHomeDataset();
-    BoundRelation rows = source(home);
-    SqlNode filter = branch.getFilter() == null ? null : branch.getFilter().getPhysical();
+    SqlNode filtered = filteredSources.apply(branch);
+    BoundRelation rows = filtered == null ? source(home) : BoundRelation.of(filtered).as(home);
+    SqlNode filter =
+        filtered != null || branch.getFilter() == null ? null : branch.getFilter().getPhysical();
     List<SqlNode> columns = new ArrayList<>();
     List<SqlNode> grouping = new ArrayList<>();
     List<DimensionLookup> lookups = branch.getLookups();
