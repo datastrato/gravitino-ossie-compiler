@@ -130,7 +130,7 @@ public final class ExpressionBinder {
       SourceProjection home = projections.get(branch.getHomeDataset());
       boolean innerJoin = branch.getJoins().stream().anyMatch(j -> "INNER".equals(j.getJoinType()));
       BoundExpression filter = branch.getFilter();
-      if (home != null && (innerJoin || filter != null)) {
+      if (home != null && (innerJoin || (filter != null && sourceFilter(branch, home) == null))) {
         home.validateRowDiscard(
             dialect, branch.getJoins().isEmpty() && filter != null ? filter.getPhysical() : null);
       }
@@ -151,7 +151,31 @@ public final class ExpressionBinder {
   public SqlNode projectedSource(String dataset) {
     SqlNode source = bindSource(dataset);
     SourceProjection fields = projections.get(dataset);
-    return fields == null ? source : fields.apply(source);
+    return fields == null ? source : fields.apply(source, null);
+  }
+
+  /**
+   * @param branch branch that reads the source
+   * @return projected home source with its filter applied before sampling, or null when the filter
+   *     must stay at its normal position
+   */
+  @Nullable
+  public SqlNode filteredSource(Branch branch) {
+    String dataset = branch.getHomeDataset();
+    SourceProjection fields = projections.get(dataset);
+    if (fields == null) {
+      return null;
+    }
+    SqlNode filter = sourceFilter(branch, fields);
+    return filter == null ? null : fields.apply(bindSource(dataset), filter);
+  }
+
+  @Nullable
+  private SqlNode sourceFilter(Branch branch, SourceProjection fields) {
+    BoundExpression filter = branch.getFilter();
+    return filter == null || branch.getJoinedFilter() != null
+        ? null
+        : fields.filterBeforeSamples(filter.getPhysical());
   }
 
   /**
