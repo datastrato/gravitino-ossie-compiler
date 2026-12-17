@@ -12,6 +12,9 @@ import static com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.Ca
 import com.datastrato.gravitino.semantic.compiler.api.OssieModel.DialectExpression;
 import com.datastrato.gravitino.semantic.compiler.api.OssieModel.Member;
 import com.datastrato.gravitino.semantic.compiler.internal.CompilerFailure;
+import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan;
+import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.Branch;
+import com.datastrato.gravitino.semantic.compiler.internal.ir.SemanticPlan.JoinStep;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.Dialect;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.calcite.CalciteSqlBuilder;
@@ -72,7 +75,6 @@ public final class ExpressionBinder {
   private final ModelIndex index;
   private final Dialect dialect;
   private final Map<String, SourceProjection> projections = new HashMap<>();
-  private boolean rowFilter;
   private final List<SqlNode> guardedExpressions = new ArrayList<>();
   private final Map<String, SqlNode> sourceCache = new HashMap<>();
   private final Map<String, BoundExpression> fieldCache = new HashMap<>();
@@ -109,12 +111,29 @@ public final class ExpressionBinder {
     }
   }
 
-  /** Validates SQL-only sampling constraints after semantic planning has succeeded. */
-  public void validateSqlGuards() {
-    if (rowFilter) {
-      // Source projections run before joined filters. Targets without deferred sample errors
-      // cannot safely evaluate a potentially failing whole field on excluded rows.
-      projections.values().forEach(p -> p.validateRowFilter(dialect));
+  /**
+   * Validates SQL-only sampling constraints after semantic planning has succeeded.
+   *
+   * @param plan the joins and filters that consume the projected sources
+   */
+  public void validateSqlGuards(SemanticPlan plan) {
+    if (!dialect.samplesWholeFields()) {
+      return;
+    }
+    for (Branch branch : plan.getBranches()) {
+      for (JoinStep join : branch.getJoins()) {
+        SourceProjection inputs = projections.get(join.getToDataset());
+        if (inputs != null) {
+          inputs.validateRowDiscard(dialect, null);
+        }
+      }
+      SourceProjection home = projections.get(branch.getHomeDataset());
+      boolean innerJoin = branch.getJoins().stream().anyMatch(j -> "INNER".equals(j.getJoinType()));
+      BoundExpression filter = branch.getFilter();
+      if (home != null && (innerJoin || filter != null)) {
+        home.validateRowDiscard(
+            dialect, branch.getJoins().isEmpty() && filter != null ? filter.getPhysical() : null);
+      }
     }
     for (SqlNode expression : guardedExpressions) {
       projections.values().forEach(p -> p.validateGuards(expression, dialect));
@@ -203,7 +222,6 @@ public final class ExpressionBinder {
     Set<String> metricRefs = new LinkedHashSet<>();
     BindingErrors names = new BindingErrors();
     boolean filter = "filter".equals(location);
-    rowFilter |= filter;
     // Resolve all free names before expanding any model expression. This also preserves
     // the originating dataset when a declared field happens to expand to a literal.
     mapIdentifiers(

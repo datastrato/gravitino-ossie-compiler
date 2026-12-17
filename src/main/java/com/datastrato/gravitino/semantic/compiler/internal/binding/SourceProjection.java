@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import javax.annotation.Nullable;
 import org.apache.calcite.sql.SqlCall;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
@@ -25,6 +26,7 @@ import org.apache.calcite.sql.SqlLambda;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
+import org.apache.calcite.sql.SqlUtil;
 import org.apache.calcite.sql.fun.SqlCase;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.util.SqlShuttle;
@@ -114,10 +116,35 @@ final class SourceProjection {
         value, id -> sampled.containsKey(id) ? sampled.get(id) : column(id.names.get(1)));
   }
 
-  void validateRowFilter(Dialect dialect) {
-    if (!guardedSamples.isEmpty()) {
-      throw guardFailure(dialect);
+  void validateRowDiscard(Dialect dialect, @Nullable SqlNode singleSourceFilter) {
+    if (guardedSamples.isEmpty()) {
+      return;
     }
+    // A direct comparison with a non-null literal tests the sample on every input row.
+    // For other predicates or a join, a row may be discarded before the sample is read.
+    if (guardedSamples.size() == 1
+        && singleSourceFilter instanceof SqlCall
+        && SqlKind.BINARY_COMPARISON.contains(singleSourceFilter.getKind())) {
+      SqlCall comparison = (SqlCall) singleSourceFilter;
+      if (comparesSampleWithLiteral(comparison.operand(0), comparison.operand(1))
+          || comparesSampleWithLiteral(comparison.operand(1), comparison.operand(0))) {
+        return;
+      }
+    }
+    throw guardFailure(dialect);
+  }
+
+  private boolean comparesSampleWithLiteral(SqlNode sample, SqlNode literal) {
+    return sample instanceof SqlIdentifier
+        && isGuardedSample((SqlIdentifier) sample)
+        && literal instanceof SqlLiteral
+        && !SqlUtil.isNullLiteral(literal, false);
+  }
+
+  private boolean isGuardedSample(SqlIdentifier id) {
+    return id.names.size() == 2
+        && id.names.get(0).equals(dataset)
+        && guardedSamples.contains(id.names.get(1));
   }
 
   void validateGuards(SqlNode expression, Dialect dialect) {
@@ -139,10 +166,7 @@ final class SourceProjection {
 
           @Override
           public SqlNode visit(SqlIdentifier id) {
-            if (guards > 0
-                && id.names.size() == 2
-                && id.names.get(0).equals(dataset)
-                && guardedSamples.contains(id.names.get(1))) {
+            if (guards > 0 && isGuardedSample(id)) {
               throw guardFailure(dialect);
             }
             return id;
@@ -165,7 +189,9 @@ final class SourceProjection {
               for (int i = 0; i < call.operandCount(); i++) {
                 inspect(
                     call.operand(i),
-                    (call.getKind() == SqlKind.FILTER && i == 0) || (shortCircuit && i > 0));
+                    "TRY".equals(name)
+                        || (call.getKind() == SqlKind.FILTER && i == 0)
+                        || (shortCircuit && i > 0));
               }
             }
             return call;
