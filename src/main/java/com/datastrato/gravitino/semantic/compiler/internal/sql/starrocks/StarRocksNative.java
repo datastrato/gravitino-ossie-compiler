@@ -328,6 +328,8 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
         || context instanceof StarRocksParser.UnitIdentifierContext
         || context instanceof StarRocksParser.ComparisonOperatorContext
         || context instanceof StarRocksParser.MatchOperatorContext
+        || context instanceof StarRocksParser.IntegerListContext
+        || context instanceof StarRocksParser.StringListContext
         || context instanceof StarRocksParser.StringContext) {
       return null;
     }
@@ -459,8 +461,22 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
   }
 
   @Override
+  public SqlNode visitWindowFunctionCall(StarRocksParser.WindowFunctionCallContext context) {
+    return SqlStdOperatorTable.OVER.createCall(
+        POS,
+        template(context.windowFunction(), NATIVE, false),
+        template(context.over(), NATIVE, false));
+  }
+
+  @Override
   public SqlNode visitSpecialFunctionExpression(
       StarRocksParser.SpecialFunctionExpressionContext context) {
+    if (context.IF() != null) {
+      SqlNode[] arguments = context.expression().stream().map(this::visit).toArray(SqlNode[]::new);
+      return new SqlUnresolvedFunction(
+              new SqlIdentifier("IF", POS), null, null, null, null, SqlFunctionCategory.SYSTEM)
+          .createCall(POS, arguments);
+    }
     return template(
         context, new Function(new SqlIdentifier(context.getStart().getText(), POS), false), false);
   }

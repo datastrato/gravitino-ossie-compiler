@@ -13,6 +13,7 @@ import com.datastrato.gravitino.semantic.compiler.internal.sql.starrocks.StarRoc
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /** Exercises the internal adapter without registering it as a production API or CLI target. */
@@ -92,6 +93,104 @@ class TestStarRocksAdapterPlanning {
       assertTrue(adapter.explain(model, request, "starrocks").isSuccess());
       assertTrue(
           adapter.listDimensions(model, List.of("orders.total_revenue"), "starrocks").isSuccess());
+    }
+  }
+
+  @Test
+  void uuidV7AggregatesShareOneSample() throws Exception {
+    var request = query("{\"metrics\":[\"orders.total_revenue\"]}");
+    for (String function : List.of("UUID_V7", "UUID_V7_NUMERIC")) {
+      var model =
+          load(
+              modelText()
+                  .replace("expression: amount\n", "expression: " + function + "()\n")
+                  .replace(
+                      "expression: SUM(amount)",
+                      "expression: CASE WHEN MIN(amount) = MAX(amount) THEN 1 ELSE 0 END"));
+      var result = adapter.compile(model, request, "starrocks");
+      assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+      String sql = result.getValue().getSql();
+      assertEquals(1L, Pattern.compile(function + "`?\\s*\\(").matcher(sql).results().count(), sql);
+    }
+  }
+
+  @Test
+  void nativeExpressionsRenderThroughCompile() throws Exception {
+    var request = query("{\"metrics\":[\"orders.total_revenue\"]}");
+    for (String expression :
+        List.of(
+            "MAX(EXTRACT(YEAR FROM DATE '2026-01-01'))",
+            "MAX(CAST(amount AS string))",
+            "MAX(CAST(amount AS LargeInt))",
+            "MAX(CAST(amount AS JSON))",
+            "ARRAY_AGG(amount ORDER BY amount) FILTER (WHERE amount IN (1, 2))")) {
+      var model = load(modelText().replace("SUM(amount)", expression));
+      var result = adapter.compile(model, request, "starrocks");
+      assertTrue(result.isSuccess(), expression + ": " + result.getDiagnostics());
+    }
+    for (String filter :
+        List.of(
+            "orders.amount DIV 10 IN (1, 2)",
+            "orders.amount DIV 10 NOT IN (1, 2)",
+            "CAST(orders.amount DIV 10 AS STRING) NOT IN ('1', '2')",
+            "EXTRACT(YEAR FROM DATE '2026-01-01') = 2026")) {
+      var result =
+          adapter.compile(
+              load(modelText()),
+              query("{\"metrics\":[\"orders.total_revenue\"],\"filter\":\"" + filter + "\"}"),
+              "starrocks");
+      assertTrue(result.isSuccess(), filter + ": " + result.getDiagnostics());
+    }
+  }
+
+  @Test
+  void nativeWindowInFilterIsRejectedByBinding() throws Exception {
+    var model = load(modelText());
+    var request =
+        query(
+            "{\"metrics\":[\"orders.total_revenue\"],"
+                + "\"filter\":\"ROW_NUMBER() OVER (ORDER BY orders.amount DIV 2) = 1\"}");
+    assertEquals(
+        "E_WINDOW_IN_WHERE",
+        adapter.explain(model, request, "starrocks").getDiagnostics().get(0).getCode());
+    assertEquals(
+        "E_WINDOW_IN_WHERE",
+        adapter.compile(model, request, "starrocks").getDiagnostics().get(0).getCode());
+  }
+
+  @Test
+  void nativeIfKeepsTheConditionUnconditional() throws Exception {
+    String model = modelText().replace("expression: amount\n", "expression: 'RAND(1)'\n");
+    var request = query("{\"metrics\":[\"orders.total_revenue\"]}");
+    var condition = load(model.replace("SUM(amount)", "SUM(IF(amount = 0, 1, 0) DIV 2)"));
+    var result = adapter.compile(condition, request, "starrocks");
+    assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+
+    var branch =
+        load(model.replace("SUM(amount)", "SUM(IF(source.amount = 0, amount, 0) DIV 2)"));
+    var guarded = adapter.compile(branch, request, "starrocks");
+    assertEquals("E_SQL_GENERATION", guarded.getDiagnostics().get(0).getCode());
+    assertTrue(guarded.getDiagnostics().get(0).getMessage().contains("caller guards"));
+  }
+
+  @Test
+  void arrayFilterCannotSupplyModelMetricHome() throws Exception {
+    var model =
+        load(
+            modelText()
+                + "metrics:\n"
+                + "  - name: filtered_array\n"
+                + "    expression:\n"
+                + "      dialects:\n"
+                + "        - dialect: STARROCKS\n"
+                + "          expression: 'ARRAY_AGG(1) FILTER (WHERE orders.amount > 0)'\n");
+    var request = query("{\"metrics\":[\"filtered_array\"]}");
+    for (var result :
+        List.of(
+            adapter.compile(model, request, "starrocks"),
+            adapter.explain(model, request, "starrocks"),
+            adapter.listDimensions(model, List.of("filtered_array"), "starrocks"))) {
+      assertEquals("E_AMBIGUOUS_MEASURE_GRAIN", result.getDiagnostics().get(0).getCode());
     }
   }
 
