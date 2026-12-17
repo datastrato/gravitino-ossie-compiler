@@ -220,6 +220,23 @@ class TestDialectCapabilities {
   }
 
   @Test
+  void rawHomeFilterRunsBeforeWholeFieldSampling() throws Exception {
+    var model = load(retail().replace("expression: amount", "expression: 'RANDOM(amount - 299)'"));
+    var json = new ObjectMapper().createObjectNode();
+    json.putArray("dimensions").add("customers.region");
+    json.putArray("metrics").add("orders.total_revenue");
+    json.put("filter", "orders.customer_id = 'C5'");
+    var result =
+        new SemanticCompilerImpl(10000, new Target(false, true, false))
+            .compile(model, SemanticQuery.fromJson(json), "trino");
+    assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+    String sql = result.getValue().getSql();
+    String filter = "WHERE \"orders\".\"o_custkey\" = 'C5'";
+    assertTrue(sql.contains(filter + ") AS \"orders\""), sql);
+    assertEquals(sql.indexOf(filter), sql.lastIndexOf(filter), sql);
+  }
+
+  @Test
   void singleSourceFilterCanRequireItsWholeFieldSample() throws Exception {
     var model =
         load(

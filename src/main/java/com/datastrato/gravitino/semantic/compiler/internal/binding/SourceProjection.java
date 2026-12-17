@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import javax.annotation.Nullable;
 import org.apache.calcite.sql.SqlCall;
@@ -35,7 +36,7 @@ import org.apache.calcite.sql.util.SqlShuttle;
 final class SourceProjection {
   private static final String PREFIX = "_ossie_";
   private final String dataset;
-  private final Set<String> columns = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+  private final Map<String, SqlNode> columns = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
   private final List<SqlNode> projection = new ArrayList<>();
   private final Set<String> guardedSamples = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
   private int fields;
@@ -49,8 +50,9 @@ final class SourceProjection {
     // Keep physical names in a disjoint namespace even if one matches a generated field name.
     boolean escape = name.regionMatches(true, 0, PREFIX, 0, PREFIX.length());
     String key = escape ? PREFIX + "raw_" + name : name;
-    if (columns.add(key)) {
+    if (!columns.containsKey(key)) {
       SqlNode input = identifier(dataset, name);
+      columns.put(key, input);
       projection.add(escape ? aliased(input, key) : input);
       required |= escape;
     }
@@ -114,6 +116,27 @@ final class SourceProjection {
     // under the caller's IF/CASE and on the matched side of an outer join.
     return CalciteExpressions.mapIdentifiers(
         value, id -> sampled.containsKey(id) ? sampled.get(id) : column(id.names.get(1)));
+  }
+
+  @Nullable
+  SqlNode filterBeforeSamples(SqlNode filter) {
+    if (guardedSamples.isEmpty() || !BoundExpression.deterministic(filter)) {
+      return null;
+    }
+    // Translate projected column names back to their inputs, including escaped physical names.
+    boolean[] raw = {true};
+    SqlNode rewritten =
+        CalciteExpressions.mapIdentifiers(
+            filter,
+            id -> {
+              SqlNode input =
+                  id.names.size() == 2 && dataset.equals(id.names.get(0))
+                      ? columns.get(id.names.get(1))
+                      : null;
+              raw[0] &= input != null;
+              return input == null ? id : input;
+            });
+    return raw[0] ? rewritten : null;
   }
 
   void validateRowDiscard(Dialect dialect, @Nullable SqlNode singleSourceFilter) {
@@ -244,9 +267,9 @@ final class SourceProjection {
     return identifier(dataset, key);
   }
 
-  SqlNode apply(SqlNode source) {
+  SqlNode apply(SqlNode source, @Nullable SqlNode filter) {
     return required
-        ? BoundRelation.of(source).as(dataset).select(projection, null, null, false).sql()
+        ? BoundRelation.of(source).as(dataset).select(projection, filter, null, false).sql()
         : source;
   }
 
