@@ -158,6 +158,93 @@ class TestDialectCapabilities {
   }
 
   @Test
+  void joinCannotExposeWholeFieldFailuresOnUnmatchedRows() throws Exception {
+    var model =
+        load(
+            retail()
+                .replace(
+                    "expression: region",
+                    "expression: >-\n"
+                        + "                region || CAST(RANDOM(IF(customer_id = 'C4', 0, 1)) AS"
+                        + " VARCHAR)"));
+    var query =
+        SemanticQuery.fromJson(
+            new ObjectMapper()
+                .readTree(
+                    "{\"dimensions\":[\"customers.region\"],\"metrics\":[\"orders.total_revenue\"]}"));
+    var compiler = new SemanticCompilerImpl(10000, new Target(false, true, false));
+    var result = compiler.compile(model, query, "trino");
+    assertFalse(result.isSuccess());
+    assertEquals("E_SQL_GENERATION", result.getDiagnostics().get(0).getCode());
+    assertTrue(compiler.explain(model, query, "trino").isSuccess());
+    assertTrue(
+        new SemanticCompilerImpl(10000, TrinoDialect.INSTANCE)
+            .compile(model, query, "trino")
+            .isSuccess());
+  }
+
+  @Test
+  void innerJoinCannotExposeWholeFieldFailuresOnDiscardedHomeRows() throws Exception {
+    var model = load(retail().replace("expression: amount", "expression: 'RANDOM(amount - 299)'"));
+    var json = new ObjectMapper().createObjectNode();
+    json.putArray("dimensions").add("customers.region");
+    json.putArray("metrics").add("orders.total_revenue");
+    json.putArray("inner_join").add("orders_to_customers");
+    var query = SemanticQuery.fromJson(json);
+    var result =
+        new SemanticCompilerImpl(10000, new Target(false, true, false))
+            .compile(model, query, "trino");
+    assertFalse(result.isSuccess());
+    assertEquals("E_SQL_GENERATION", result.getDiagnostics().get(0).getCode());
+  }
+
+  @Test
+  void wholeFieldSamplingCannotMoveAnErrorOutsideTry() throws Exception {
+    var model =
+        load(
+            retail()
+                .replace("expression: amount", "expression: 'RANDOM(amount - 299)'")
+                .replace("SUM(amount)", "SUM(TRY(amount))"));
+    var query =
+        SemanticQuery.fromJson(
+            new ObjectMapper().readTree("{\"metrics\":[\"orders.total_revenue\"]}"));
+    var result =
+        new SemanticCompilerImpl(10000, new Target(false, true, false))
+            .compile(model, query, "trino");
+    assertFalse(result.isSuccess());
+    assertEquals("E_SQL_GENERATION", result.getDiagnostics().get(0).getCode());
+    assertTrue(
+        new SemanticCompilerImpl(10000, TrinoDialect.INSTANCE)
+            .compile(model, query, "trino")
+            .isSuccess());
+  }
+
+  @Test
+  void singleSourceFilterCanRequireItsWholeFieldSample() throws Exception {
+    var model =
+        load(
+            retail()
+                .replace("expression: amount", "expression: 'RANDOM(1)'")
+                .replace("SUM(amount)", "COUNT(*)"));
+    var compiler = new SemanticCompilerImpl(10000, new Target(false, true, false));
+    for (String filter : List.of("orders.amount = 0", "0 = orders.amount")) {
+      var json = new ObjectMapper().createObjectNode();
+      json.putArray("metrics").add("orders.total_revenue");
+      json.put("filter", filter);
+      var result = compiler.compile(model, SemanticQuery.fromJson(json), "trino");
+      assertTrue(result.isSuccess(), filter + result.getDiagnostics());
+    }
+    for (String filter : List.of("TRUE OR orders.amount = 0", "orders.amount = NULL")) {
+      var json = new ObjectMapper().createObjectNode();
+      json.putArray("metrics").add("orders.total_revenue");
+      json.put("filter", filter);
+      var result = compiler.compile(model, SemanticQuery.fromJson(json), "trino");
+      assertFalse(result.isSuccess(), filter);
+      assertEquals("E_SQL_GENERATION", result.getDiagnostics().get(0).getCode());
+    }
+  }
+
+  @Test
   void wideDisjunctionRemainsSupportedWithoutWholeFieldSamples() throws Exception {
     var predicates = new ArrayList<String>();
     for (int i = 0; i < 640; i++) {
