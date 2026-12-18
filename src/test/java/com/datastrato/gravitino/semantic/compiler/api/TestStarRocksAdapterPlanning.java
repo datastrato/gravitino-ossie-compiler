@@ -144,6 +144,107 @@ class TestStarRocksAdapterPlanning {
   }
 
   @Test
+  void extractPreservesStarRocksCalendarUnits() throws Exception {
+    for (String unit : List.of("YEAR", "DAYOFYEAR", "DAYOFWEEK")) {
+      String extract = "EXTRACT(" + unit + " FROM DATE '2026-01-01')";
+      var model = load(modelText().replace("SUM(amount)", "MAX(" + extract + ")"));
+      var request =
+          query("{\"metrics\":[\"orders.total_revenue\"],\"filter\":\"" + extract + " > 0\"}");
+      var result = adapter.compile(model, request, "starrocks");
+      assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+      String sql = result.getValue().getSql();
+      assertEquals(
+          2L,
+          Pattern.compile("EXTRACT\\(" + unit + "\\s+FROM").matcher(sql).results().count(),
+          sql);
+    }
+  }
+
+  @Test
+  void nativeMapLambdaKeepsBothValuesInTheBody() throws Exception {
+    var request = query("{\"metrics\":[\"orders.total_revenue\"]}");
+    var model =
+        load(
+            modelText()
+                .replace(
+                    "SUM(amount)", "SUM(MAP_SIZE(MAP_APPLY((k,v) -> (k, v DIV 2), source.m)))"));
+    var result = adapter.compile(model, request, "starrocks");
+    assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+    String sql = result.getValue().getSql();
+    assertTrue(
+        Pattern.compile("->\\(k,\\(*vDIV\\(*2\\)+,orders\\.m\\)")
+            .matcher(sql.replace("`", "").replaceAll("\\s+", ""))
+            .find(),
+        sql);
+
+    var empty =
+        load(modelText().replace("SUM(amount)", "SUM(MAP_SIZE(MAP_APPLY((k,v) -> (), source.m)))"));
+    var invalid = adapter.compile(empty, request, "starrocks");
+    assertFalse(invalid.isSuccess());
+    assertEquals("E_INVALID_EXPRESSION", invalid.getDiagnostics().get(0).getCode());
+  }
+
+  @Test
+  void nativeCaseAndLogicalOperatorsExposeConditionalOperands() throws Exception {
+    String model =
+        modelText().replace("expression: amount\n", "expression: 'RAND(1) + RAISE_ERROR(0)'\n");
+    var request = query("{\"metrics\":[\"orders.total_revenue\"]}");
+    for (String value :
+        List.of(
+            "CASE WHEN source.amount DIV 2 = 0 THEN amount ELSE 0 END",
+            "CASE source.amount DIV 2 WHEN 0 THEN amount ELSE 0 END",
+            "CASE WHEN source.amount DIV 2 = 0 AND amount = 0 THEN 1 ELSE 0 END",
+            "CASE WHEN source.amount DIV 2 = 0 OR amount = 0 THEN 1 ELSE 0 END",
+            "CASE WHEN source.amount DIV 2 = 0 THEN 1 WHEN amount = 0 THEN 2 ELSE 0 END")) {
+      var result =
+          adapter.compile(
+              load(model.replace("SUM(amount)", "SUM(" + value + ")")), request, "starrocks");
+      assertFalse(result.isSuccess(), value);
+      assertEquals("E_SQL_GENERATION", result.getDiagnostics().get(0).getCode());
+      assertTrue(result.getDiagnostics().get(0).getMessage().contains("caller guards"), value);
+    }
+    for (String value :
+        List.of(
+            "CASE WHEN amount DIV 2 = 0 THEN 1 END",
+            "CASE amount DIV 2 WHEN 0 THEN 1 ELSE 0 END",
+            "CASE WHEN amount DIV 2 = 0 AND source.amount > 0 THEN 1 ELSE 0 END")) {
+      var result =
+          adapter.compile(
+              load(model.replace("SUM(amount)", "SUM(" + value + ")")), request, "starrocks");
+      assertTrue(result.isSuccess(), value + ": " + result.getDiagnostics());
+    }
+  }
+
+  @Test
+  void volatileArrayFilterDoesNotRequireLateralForEmptyInput() throws Exception {
+    var request =
+        query(
+            "{\"dimensions\":[\"customers.region\"],\"metrics\":[\"orders.total_revenue\",\"returns.total_returns\"]}");
+    for (String aggregate :
+        List.of("ARRAY_AGG(amount)", "ARRAY_AGG_DISTINCT(amount ORDER BY amount)")) {
+      var model =
+          load(modelText().replace("SUM(amount)", aggregate + " FILTER (WHERE RAND() < 0.5)"));
+      var result = adapter.compile(model, request, "starrocks");
+      assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+      assertTrue(result.getValue().getSql().contains("ARRAY_FILTER"), result.getValue().getSql());
+      assertFalse(result.getValue().getSql().contains("LATERAL"), result.getValue().getSql());
+    }
+  }
+
+  @Test
+  void complexCastsKeepNestedNativeTypeKeywords() throws Exception {
+    var request = query("{\"metrics\":[\"orders.total_revenue\"]}");
+    for (String type : List.of("MAP<STRING, INT>", "MAP<INT, LARGEINT>", "MAP<INT, ARRAY<JSON>>")) {
+      var model =
+          load(modelText().replace("SUM(amount)", "SUM(MAP_SIZE(CAST(source.m AS " + type + ")))"));
+      var result = adapter.compile(model, request, "starrocks");
+      assertTrue(result.isSuccess(), type + ": " + result.getDiagnostics());
+      String sql = result.getValue().getSql();
+      assertTrue(sql.contains(type), sql);
+    }
+  }
+
+  @Test
   void nativeWindowInFilterIsRejectedByBinding() throws Exception {
     var model = load(modelText());
     var request =
@@ -166,8 +267,7 @@ class TestStarRocksAdapterPlanning {
     var result = adapter.compile(condition, request, "starrocks");
     assertTrue(result.isSuccess(), result.getDiagnostics().toString());
 
-    var branch =
-        load(model.replace("SUM(amount)", "SUM(IF(source.amount = 0, amount, 0) DIV 2)"));
+    var branch = load(model.replace("SUM(amount)", "SUM(IF(source.amount = 0, amount, 0) DIV 2)"));
     var guarded = adapter.compile(branch, request, "starrocks");
     assertEquals("E_SQL_GENERATION", guarded.getDiagnostics().get(0).getCode());
     assertTrue(guarded.getDiagnostics().get(0).getMessage().contains("caller guards"));

@@ -232,8 +232,14 @@ public final class StarRocksDialect implements Dialect {
 
   @Override
   public boolean supportsAggregateFilter(SqlCall aggregate) {
-    String name = aggregate.getOperator().getName().toUpperCase(Locale.ROOT);
-    return name.equals("ARRAY_AGG") || name.equals("ARRAY_AGG_DISTINCT");
+    return isArrayAggregate(aggregate);
+  }
+
+  private boolean isArrayAggregate(SqlCall aggregate) {
+    SqlIdentifier name = aggregate.getOperator().getNameAsId();
+    return isBuiltInAggregate(name)
+        && (name.getSimple().equalsIgnoreCase("ARRAY_AGG")
+            || name.getSimple().equalsIgnoreCase("ARRAY_AGG_DISTINCT"));
   }
 
   @Override
@@ -244,10 +250,9 @@ public final class StarRocksDialect implements Dialect {
           @Override
           public SqlNode visit(SqlCall call) {
             String name = call.getOperator().getName().toUpperCase(Locale.ROOT);
-            if (isBuiltInAggregate(call.getOperator().getNameAsId())
-                && (name.equals("ARRAY_AGG") || name.equals("ARRAY_AGG_DISTINCT"))) {
-              // With no input rows neither values nor sort keys are evaluated. Volatile
-              // arguments do not make this aggregate's NULL empty result unsafe to compute.
+            if (isArrayAggregate(call)
+                || (call.getKind() == SqlKind.FILTER && isArrayAggregate(call.operand(0)))) {
+              // Empty groups evaluate none of the array aggregate's arguments or filter.
               return call;
             }
             if (name.equals("RAISE_ERROR")
