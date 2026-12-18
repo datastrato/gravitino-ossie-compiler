@@ -169,17 +169,22 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
   }
 
   private static boolean hasNativeOperator(ParseTree tree) {
-    if (tree instanceof StarRocksParser.ExtractContext) {
-      // Calcite rewrites these native units to DOY and DOW, which its MySQL renderer rejects.
-      String unit = ((StarRocksParser.ExtractContext) tree).identifier().getText();
-      if (unit.equalsIgnoreCase("DAYOFYEAR") || unit.equalsIgnoreCase("DAYOFWEEK")) {
-        return true;
-      }
+    // Calcite can reinterpret a JSON arrow as a lambda and normalize StarRocks units or
+    // CONVERT type names before binding. Keep their original syntax and bind the value operands.
+    if (tree instanceof StarRocksParser.ArrowExpressionContext
+        || tree instanceof StarRocksParser.ExtractContext
+        || tree instanceof StarRocksParser.ConvertContext
+        || (tree instanceof StarRocksParser.UnitIdentifierContext
+            && ((StarRocksParser.UnitIdentifierContext) tree).MILLISECOND() != null)) {
+      return true;
     }
     if (tree instanceof StarRocksParser.CastContext) {
-      // Preserve the native spelling of nested types, including keywords like STRING.
       StarRocksParser.TypeContext type = ((StarRocksParser.CastContext) tree).type();
-      if (type.mapType() != null || type.arrayType() != null || type.structType() != null) {
+      StarRocksParser.BaseTypeContext base = type.baseType();
+      if (type.mapType() != null
+          || type.arrayType() != null
+          || type.structType() != null
+          || (base != null && (base.SIGNED() != null || base.TEXT() != null))) {
         return true;
       }
     }

@@ -144,7 +144,16 @@ class TestStarRocksAdapterPlanning {
 
   @Test
   void extractPreservesStarRocksCalendarUnits() throws Exception {
-    for (String unit : List.of("YEAR", "DAYOFYEAR", "DAYOFWEEK")) {
+    for (String unit :
+        List.of(
+            "YEAR",
+            "DAYOFYEAR",
+            "DAYOFWEEK",
+            "DAYOFMONTH",
+            "WEEKDAY",
+            "WEEKOFYEAR",
+            "YEARWEEK",
+            "DAYOFWEEK_ISO")) {
       String extract = "EXTRACT(" + unit + " FROM DATE '2026-01-01')";
       var model = load(modelText().replace("SUM(amount)", "MAX(" + extract + ")"));
       var request =
@@ -156,6 +165,79 @@ class TestStarRocksAdapterPlanning {
           2L,
           Pattern.compile("EXTRACT\\(" + unit + "\\s+FROM").matcher(sql).results().count(),
           sql);
+    }
+  }
+
+  @Test
+  void jsonArrowBindsItsLeftOperandInFiltersAndJoinedMetrics() throws Exception {
+    var model =
+        load(
+            modelText()
+                .replace(
+                    "      - name: amount",
+                    "      - name: payload\n"
+                        + "        expression: {dialects: [{dialect: STARROCKS, expression:"
+                        + " 'PARSE_JSON(raw_json)'}]}\n"
+                        + "      - name: amount")
+                .replace("SUM(amount)", "SUM(JSON_LENGTH(payload -> 'items'))"));
+    for (String json :
+        List.of(
+            "{\"metrics\":[\"orders.total_revenue\"],\"filter\":\"JSON_LENGTH(orders.payload ->"
+                + " 'items') > 0\"}",
+            "{\"dimensions\":[\"customers.region\"],\"metrics\":[\"orders.total_revenue\"]}")) {
+      var result = adapter.compile(model, query(json), "starrocks");
+      assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+      String sql = result.getValue().getSql();
+      assertFalse(sql.contains("__ossie_reference_"), sql);
+      assertTrue(sql.contains("raw_json") && sql.contains("-> 'items'"), sql);
+      if (json.contains("dimensions")) {
+        assertTrue(
+            sql.contains("SELECT `orders`.`raw_json`") || sql.contains(", `orders`.`raw_json`"),
+            sql);
+      }
+    }
+  }
+
+  @Test
+  void nativeTimestampArithmeticPreservesMillisecondUnit() throws Exception {
+    var request = query("{\"metrics\":[\"orders.total_revenue\"]}");
+    for (String formula :
+        List.of(
+            "MAX(TIMESTAMPDIFF(MILLISECOND, source.start_ts, source.end_ts))",
+            "MAX(TIMESTAMPADD(millisecond, 1, source.created_at))")) {
+      var result =
+          adapter.compile(load(modelText().replace("SUM(amount)", formula)), request, "starrocks");
+      assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+      String sql = result.getValue().getSql();
+      assertTrue(
+          Pattern.compile(
+                  "TIMESTAMP(?:ADD|DIFF)\\s*\\(\\s*MILLISECOND\\s*,", Pattern.CASE_INSENSITIVE)
+              .matcher(sql)
+              .find(),
+          sql);
+    }
+  }
+
+  @Test
+  void convertAndCastPreserveNativeTypeKeywords() throws Exception {
+    var request = query("{\"metrics\":[\"orders.total_revenue\"]}");
+    for (String formula :
+        List.of(
+            "MAX(CONVERT(amount, STRING))",
+            "SUM(CAST(amount AS SIGNED))",
+            "MAX(CAST(amount AS text))")) {
+      var model = load(modelText().replace("SUM(amount)", formula));
+      var result = adapter.compile(model, request, "starrocks");
+      assertTrue(result.isSuccess(), formula + ": " + result.getDiagnostics());
+      String sql = result.getValue().getSql();
+      assertTrue(
+          Pattern.compile("(?:AS|,)\\s*(?:STRING|SIGNED|TEXT)\\s*\\)", Pattern.CASE_INSENSITIVE)
+              .matcher(sql)
+              .find(),
+          sql);
+      assertTrue(adapter.explain(model, request, "starrocks").isSuccess());
+      assertTrue(
+          adapter.listDimensions(model, List.of("orders.total_revenue"), "starrocks").isSuccess());
     }
   }
 

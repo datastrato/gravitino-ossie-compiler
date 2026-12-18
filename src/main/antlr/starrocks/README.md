@@ -13,4 +13,4 @@ NOTICE for attribution. LineSQL is not used to generate, parse or classify expre
 This change only vendors and generates the frontend; it does not register a target dialect.
 `TestStarRocksGrammar` checks query/expression parsing, malformed input, quoted identifiers
 and the lexer's default operator mode. These checks validate syntax, not engine analysis.
-Run `./gradlew test --tests '*TestStarRocksGrammar'` or `./gradlew build`.
+Run `./gradlew :test --tests '*TestStarRocksGrammar'` or `./gradlew build`.
