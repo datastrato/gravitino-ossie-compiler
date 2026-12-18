@@ -54,7 +54,7 @@ public final class StarRocksDialect implements Dialect {
           "LOCALTIME",
           "LOCALTIMESTAMP");
   private static final Set<String> VOLATILE =
-      ImmutableSet.of("RAND", "RANDOM", "UUID", "UUID_NUMERIC");
+      ImmutableSet.of("RAND", "RANDOM", "UUID", "UUID_NUMERIC", "UUID_V7", "UUID_V7_NUMERIC");
 
   private static Set<String> functionNames(String resource) {
     ImmutableSet.Builder<String> names = ImmutableSet.builder();
@@ -152,10 +152,21 @@ public final class StarRocksDialect implements Dialect {
             writer.endList(frame);
             return;
           }
+          if (call.getKind() == SqlKind.EXTRACT) {
+            SqlWriter.Frame frame = writer.startFunCall("EXTRACT");
+            call.operand(0).unparse(writer, 0, 0);
+            writer.sep("FROM");
+            call.operand(1).unparse(writer, 0, 0);
+            writer.endFunCall(frame);
+            return;
+          }
           if (call.getKind() == SqlKind.CAST && call.operand(1) instanceof SqlDataTypeSpec) {
             SqlDataTypeSpec type = call.operand(1);
-            String name = type.getTypeName().getSimple();
-            if (name.equals("TIMESTAMP") || name.equals("STRING") || name.equals("LARGEINT")) {
+            String name = type.getTypeName().getSimple().toUpperCase(Locale.ROOT);
+            if (name.equals("TIMESTAMP")
+                || name.equals("STRING")
+                || name.equals("LARGEINT")
+                || name.equals("JSON")) {
               if (type.getTypeNameSpec() instanceof SqlBasicTypeNameSpec
                   && ((SqlBasicTypeNameSpec) type.getTypeNameSpec()).getPrecision() >= 0) {
                 throw new DialectException(
@@ -221,9 +232,14 @@ public final class StarRocksDialect implements Dialect {
 
   @Override
   public boolean supportsAggregateFilter(SqlCall aggregate) {
-    String name = aggregate.getOperator().getName().toUpperCase(Locale.ROOT);
-    return (name.equals("ARRAY_AGG") || name.equals("ARRAY_AGG_DISTINCT"))
-        && !aggregate.toString().toUpperCase(Locale.ROOT).contains("ORDER BY");
+    return isArrayAggregate(aggregate);
+  }
+
+  private boolean isArrayAggregate(SqlCall aggregate) {
+    SqlIdentifier name = aggregate.getOperator().getNameAsId();
+    return isBuiltInAggregate(name)
+        && (name.getSimple().equalsIgnoreCase("ARRAY_AGG")
+            || name.getSimple().equalsIgnoreCase("ARRAY_AGG_DISTINCT"));
   }
 
   @Override
@@ -234,10 +250,9 @@ public final class StarRocksDialect implements Dialect {
           @Override
           public SqlNode visit(SqlCall call) {
             String name = call.getOperator().getName().toUpperCase(Locale.ROOT);
-            if (isBuiltInAggregate(call.getOperator().getNameAsId())
-                && (name.equals("ARRAY_AGG") || name.equals("ARRAY_AGG_DISTINCT"))) {
-              // With no input rows neither values nor sort keys are evaluated. Volatile
-              // arguments do not make this aggregate's NULL empty result unsafe to compute.
+            if (isArrayAggregate(call)
+                || (call.getKind() == SqlKind.FILTER && isArrayAggregate(call.operand(0)))) {
+              // Empty groups evaluate none of the array aggregate's arguments or filter.
               return call;
             }
             if (name.equals("RAISE_ERROR")
@@ -265,16 +280,15 @@ public final class StarRocksDialect implements Dialect {
     org.antlr.v4.runtime.ParserRuleContext nativeExpression =
         StarRocksNative.expression(bound, location);
     if (StarRocksNative.requiresNativeOperators(nativeExpression)) {
-      return StarRocksArrayFilters.rewrite(StarRocksNative.convert(nativeExpression, location));
+      return StarRocksNative.convert(nativeExpression, location);
     }
     try {
-      return StarRocksArrayFilters.rewrite(
-          expressions.expression(StarRocksSyntax.adapt(bound, location), location));
+      return expressions.expression(StarRocksSyntax.adapt(bound, location), location);
     } catch (DialectException failure) {
       if (!failure.getCode().equals("E_INVALID_EXPRESSION")) {
         throw failure;
       }
-      return StarRocksArrayFilters.rewrite(StarRocksNative.convert(nativeExpression, location));
+      return StarRocksNative.convert(nativeExpression, location);
     }
   }
 
@@ -317,7 +331,8 @@ public final class StarRocksDialect implements Dialect {
   }
 
   private static SqlNode rewrite(SqlNode node) {
-    return DialectRewrites.aggregates(INSTANCE, node)
+    // Binding needs the FILTER predicate separate from the aggregate arguments to infer grain.
+    return StarRocksArrayFilters.rewrite(DialectRewrites.aggregates(INSTANCE, node))
         .accept(
             new SqlShuttle() {
               @Override

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.UnaryOperator;
+import javax.annotation.Nullable;
 import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.CharStream;
 import org.antlr.v4.runtime.CharStreams;
@@ -37,6 +38,7 @@ import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlSpecialOperator;
 import org.apache.calcite.sql.SqlUnresolvedFunction;
 import org.apache.calcite.sql.SqlWriter;
+import org.apache.calcite.sql.fun.SqlCase;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParserPos;
 
@@ -167,6 +169,20 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
   }
 
   private static boolean hasNativeOperator(ParseTree tree) {
+    if (tree instanceof StarRocksParser.ExtractContext) {
+      // Calcite rewrites these native units to DOY and DOW, which its MySQL renderer rejects.
+      String unit = ((StarRocksParser.ExtractContext) tree).identifier().getText();
+      if (unit.equalsIgnoreCase("DAYOFYEAR") || unit.equalsIgnoreCase("DAYOFWEEK")) {
+        return true;
+      }
+    }
+    if (tree instanceof StarRocksParser.CastContext) {
+      // Preserve the native spelling of nested types, including keywords like STRING.
+      StarRocksParser.TypeContext type = ((StarRocksParser.CastContext) tree).type();
+      if (type.mapType() != null || type.arrayType() != null || type.structType() != null) {
+        return true;
+      }
+    }
     if (tree instanceof StarRocksParser.AggregationFunctionCallContext) {
       StarRocksParser.AggregationFunctionCallContext call =
           (StarRocksParser.AggregationFunctionCallContext) tree;
@@ -328,6 +344,8 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
         || context instanceof StarRocksParser.UnitIdentifierContext
         || context instanceof StarRocksParser.ComparisonOperatorContext
         || context instanceof StarRocksParser.MatchOperatorContext
+        || context instanceof StarRocksParser.IntegerListContext
+        || context instanceof StarRocksParser.StringListContext
         || context instanceof StarRocksParser.StringContext) {
       return null;
     }
@@ -411,9 +429,46 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
     return template(context, NATIVE, false);
   }
 
+  /** {@inheritDoc} */
   @Override
-  public SqlNode visitWhenClause(StarRocksParser.WhenClauseContext context) {
+  public SqlNode visitExtract(StarRocksParser.ExtractContext context) {
     return template(context, NATIVE, false);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public SqlNode visitLogicalBinary(StarRocksParser.LogicalBinaryContext context) {
+    int operator = context.operator.getType();
+    return (operator == StarRocksLexer.AND || operator == StarRocksLexer.LOGICAL_AND
+            ? SqlStdOperatorTable.AND
+            : SqlStdOperatorTable.OR)
+        .createCall(POS, visit(context.left), visit(context.right));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public SqlNode visitSimpleCase(StarRocksParser.SimpleCaseContext context) {
+    return caseExpression(visit(context.caseExpr), context.whenClause(), context.elseExpression);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public SqlNode visitSearchedCase(StarRocksParser.SearchedCaseContext context) {
+    return caseExpression(null, context.whenClause(), context.elseExpression);
+  }
+
+  private SqlNode caseExpression(
+      @Nullable SqlNode selector,
+      List<StarRocksParser.WhenClauseContext> clauses,
+      @Nullable StarRocksParser.ExpressionContext otherwise) {
+    SqlNodeList conditions = new SqlNodeList(POS);
+    SqlNodeList results = new SqlNodeList(POS);
+    for (StarRocksParser.WhenClauseContext clause : clauses) {
+      conditions.add(visit(clause.condition));
+      results.add(visit(clause.result));
+    }
+    return new SqlCase(
+        POS, selector, conditions, results, otherwise == null ? null : visit(otherwise));
   }
 
   @Override
@@ -459,8 +514,22 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
   }
 
   @Override
+  public SqlNode visitWindowFunctionCall(StarRocksParser.WindowFunctionCallContext context) {
+    return SqlStdOperatorTable.OVER.createCall(
+        POS,
+        template(context.windowFunction(), NATIVE, false),
+        template(context.over(), NATIVE, false));
+  }
+
+  @Override
   public SqlNode visitSpecialFunctionExpression(
       StarRocksParser.SpecialFunctionExpressionContext context) {
+    if (context.IF() != null) {
+      SqlNode[] arguments = context.expression().stream().map(this::visit).toArray(SqlNode[]::new);
+      return new SqlUnresolvedFunction(
+              new SqlIdentifier("IF", POS), null, null, null, null, SqlFunctionCategory.SYSTEM)
+          .createCall(POS, arguments);
+    }
     return template(
         context, new Function(new SqlIdentifier(context.getStart().getText(), POS), false), false);
   }
@@ -528,10 +597,14 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
         names.add(new SqlIdentifier(identifier(name.getText()), POS));
       }
     }
+    if (context.expression() == null && context.expressionList() == null) {
+      throw new DialectException(
+          "E_INVALID_EXPRESSION", "StarRocks lambda requires a body", location, null);
+    }
     SqlNode body =
         context.expression() != null
             ? visit(context.expression())
-            : visit(context.expressionList());
+            : template(context.expressionList(), NATIVE, true);
     return new SqlLambda(POS, new SqlNodeList(names, POS), body);
   }
 }
