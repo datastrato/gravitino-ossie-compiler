@@ -10,6 +10,7 @@ import com.datastrato.gravitino.semantic.compiler.internal.sql.starrocks.grammar
 import com.datastrato.gravitino.semantic.compiler.internal.sql.starrocks.grammar.StarRocksLexer;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.starrocks.grammar.StarRocksParser;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.UnaryOperator;
@@ -479,8 +480,12 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
   @Override
   public SqlNode visitColumnRef(StarRocksParser.ColumnRefContext context) {
     String name = context.columnReference().getText();
+    SqlParserPos position = name.startsWith("`") ? SqlParserPos.QUOTED_ZERO : POS;
     return new SqlIdentifier(
-        identifier(name), name.startsWith("`") ? SqlParserPos.QUOTED_ZERO : POS);
+        Collections.singletonList(identifier(name)),
+        null,
+        position,
+        Collections.singletonList(position));
   }
 
   @Override

@@ -420,6 +420,36 @@ class TestStarRocksAdapterPlanning {
   }
 
   @Test
+  void digitLeadingFieldPreservesQuotedSourceColumn() throws Exception {
+    String model =
+        modelText()
+            .replace(
+                "source: sales.mart.orders",
+                "source: SELECT 3 AS `7d_amount`, named_struct('7d_amount', 55) AS `source`");
+    var request = query("{\"metrics\":[\"orders.total_revenue\"]}");
+    for (String expression : List.of("`source`.7d_amount", "`source`.`7d_amount`")) {
+      String sql = compileAmountField(model, request, expression);
+      assertTrue(sql.contains("`orders`.`source`.`7d_amount`"), sql);
+      assertFalse(sql.contains("`orders`.`7d_amount`"), sql);
+    }
+
+    String sql = compileAmountField(model, request, "source.7d_amount");
+    assertTrue(sql.contains("`orders`.`7d_amount`"), sql);
+    assertFalse(sql.contains("`orders`.`source`.`7d_amount`"), sql);
+  }
+
+  private String compileAmountField(String model, SemanticQuery request, String expression)
+      throws Exception {
+    var result =
+        adapter.compile(
+            load(model.replace("expression: amount\n", "expression: '" + expression + "'\n")),
+            request,
+            "starrocks");
+    assertTrue(result.isSuccess(), result.getDiagnostics().toString());
+    return result.getValue().getSql();
+  }
+
+  @Test
   void nativeAggregateCatalogParticipatesInBinding() throws Exception {
     var model = load(modelText().replace("SUM(amount)", "NDV(amount)"));
     var result =
