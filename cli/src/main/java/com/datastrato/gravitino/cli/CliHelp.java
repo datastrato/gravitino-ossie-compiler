@@ -82,7 +82,7 @@ final class CliHelp {
               System.lineSeparator(),
               "Usage: semantic-query-compiler dialects",
               "",
-              "Returns JSON: {\"dialects\":[\"TRINO\"]} for the default distribution.",
+              "Returns JSON: {\"dialects\":[\"STARROCKS\",\"TRINO\"]} for the default distribution.",
               "Names are uppercase, sorted and case-insensitive when passed to --dialect."));
     }
     out.println(

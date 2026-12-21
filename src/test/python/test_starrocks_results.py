@@ -1,9 +1,14 @@
 # Copyright 2026 Datastrato Inc.
 from datetime import datetime
 from decimal import Decimal
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import MagicMock, patch
 
-from starrocks_acceptance import same_rows
+from starrocks_acceptance import run, same_rows
 
 
 class TestStarRocksResults(unittest.TestCase):
@@ -40,6 +45,18 @@ class TestStarRocksResults(unittest.TestCase):
             same_rows([(Decimal("1.33333333"),)], [[Decimal("1.3333333333")]], False)
         )
 
+    def test_approximation_requires_a_numeric_value(self):
+        expected = [[815, 8, 7, {"approx": "116.428571", "abs_tol": "0.000001"}]]
+        self.assertFalse(same_rows([(815, 8, 7, "116.428571")], expected, False))
+        self.assertTrue(same_rows([(815, 8, 7, Decimal("116.428571"))], expected, False))
+
+    def test_unordered_rows_can_reassign_overlapping_matches(self):
+        expected = [[{"approx": "1", "abs_tol": "0.000001"}], [1]]
+        actual = [(1,), (Decimal("1.0000005"),)]
+        self.assertTrue(same_rows(actual, expected, False))
+        self.assertTrue(same_rows(actual[::-1], expected, False))
+        self.assertFalse(same_rows([actual[1], actual[1]], expected, False))
+
     def test_complex_results_compare_values_and_preserve_array_order(self):
         self.assertTrue(
             same_rows(
@@ -60,6 +77,53 @@ class TestStarRocksResults(unittest.TestCase):
             )
         )
         self.assertFalse(same_rows([("123",)], [[123]], False))
+
+
+class TestAcceptanceReports(unittest.TestCase):
+    def test_version_mismatch_replaces_previous_report(self):
+        with TemporaryDirectory() as directory, patch("starrocks_acceptance.server") as server:
+            output = Path(directory)
+            report = output / "report.json"
+            report.write_text('{"status": "passed"}')
+            connection = server.return_value.__enter__.return_value
+            cursor = connection.cursor.return_value.__enter__.return_value
+            cursor.fetchone.return_value = ("4.1.3",)
+            args = SimpleNamespace(host="test", output=output, expected_version="4.1.4")
+            with self.assertRaisesRegex(RuntimeError, "Expected StarRocks 4.1.4"):
+                run(args)
+            self.assertEqual(json.loads(report.read_text())["status"], "failed")
+
+    def test_cleanup_failure_reports_failed(self):
+        cursor = MagicMock()
+        cursor.fetchone.side_effect = [("4.1.4",), ("",)]
+
+        def execute(sql):
+            if sql.startswith("DROP DATABASE"):
+                raise RuntimeError("drop failed")
+
+        cursor.execute.side_effect = execute
+        with (
+            TemporaryDirectory() as directory,
+            patch("starrocks_acceptance.server") as server,
+            patch("starrocks_acceptance.check_function_catalog"),
+            patch("starrocks_acceptance.setup"),
+            patch("starrocks_acceptance.check_volatile_samples"),
+            patch("starrocks_acceptance.check_randomized"),
+        ):
+            output = Path(directory)
+            fixture = output / "fixture"
+            fixture.mkdir()
+            (fixture / "model.yaml").write_text("")
+            (fixture / "acceptance.json").write_text("[]")
+            connection = server.return_value.__enter__.return_value
+            connection.cursor.return_value.__enter__.return_value = cursor
+            args = SimpleNamespace(
+                host="test", output=output, expected_version="4.1.4", cli=None, random_cases=0
+            )
+            with patch("starrocks_acceptance.FIXTURE", fixture):
+                with self.assertRaisesRegex(RuntimeError, "drop failed"):
+                    run(args)
+            self.assertEqual(json.loads((output / "report.json").read_text())["status"], "failed")
 
 
 if __name__ == "__main__":

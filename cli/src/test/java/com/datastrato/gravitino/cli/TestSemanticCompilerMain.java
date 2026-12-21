@@ -294,6 +294,12 @@ class TestSemanticCompilerMain {
   }
 
   @Test
+  void dialectsHelpListsBundledDialects() throws Exception {
+    assertEquals(0, run(new String[] {"dialects", "--help"}));
+    assertTrue(stdout.toString().contains("[\"STARROCKS\",\"TRINO\"]"), stdout.toString());
+  }
+
+  @Test
   void queryFileReadsFullRequest() throws Exception {
     Path file = model(MODEL);
     Path query = directory.resolve("query.json");

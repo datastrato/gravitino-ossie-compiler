@@ -18,8 +18,6 @@ import tempfile
 import time
 import uuid
 
-import pymysql
-
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = ROOT / "src/test/resources/golden/fixtures/starrocks-retail"
 CLI = ROOT / "cli/build/install/semantic-query-compiler/bin/semantic-query-compiler"
@@ -28,6 +26,8 @@ IMAGE = "starrocks/allin1-ubuntu:4.1.4"
 
 @contextmanager
 def server(args):
+    import pymysql
+
     container = None
     try:
         if args.host:
@@ -155,7 +155,7 @@ def same_cell(value, wanted):
     if isinstance(value, bool) or isinstance(wanted, bool):
         return isinstance(value, bool) and isinstance(wanted, bool) and value == wanted
     if isinstance(wanted, dict) and "approx" in wanted:
-        return value is not None and abs(
+        return isinstance(value, (int, float, Decimal)) and abs(
             Decimal(str(value)) - Decimal(wanted["approx"])
         ) <= Decimal(wanted["abs_tol"])
     if isinstance(wanted, (list, dict)):
@@ -191,15 +191,23 @@ def same_rows(actual, expected, ordered):
         return False
     if ordered:
         return all(matches(left, right) for left, right in zip(actual, expected))
-    remaining = list(actual)
-    for row in expected:
-        for i, candidate in enumerate(remaining):
-            if matches(candidate, row):
-                remaining.pop(i)
-                break
-        else:
-            return False
-    return not remaining
+    candidates = [
+        [i for i, candidate in enumerate(actual) if matches(candidate, row)]
+        for row in expected
+    ]
+    owners = {}
+
+    def assign(row, visited):
+        for candidate in candidates[row]:
+            if candidate in visited:
+                continue
+            visited.add(candidate)
+            if candidate not in owners or assign(owners[candidate], visited):
+                owners[candidate] = row
+                return True
+        return False
+
+    return all(assign(row, set()) for row in range(len(expected)))
 
 
 def check_volatile_samples(cursor, cli, model, temp, output, report):
@@ -372,83 +380,85 @@ def run(args):
     }
     args.output.mkdir(parents=True, exist_ok=True)
     database = "ossie_test_" + uuid.uuid4().hex
-    with server(args) as connection, connection.cursor() as cursor:
-        cursor.execute("SELECT current_version()")
-        report["engine_version"] = cursor.fetchone()[0]
-        report["expected_version"] = args.expected_version
-        if not (
-            report["engine_version"] == args.expected_version
-            or report["engine_version"].startswith(args.expected_version + "-")
-        ):
-            raise RuntimeError(
-                f"Expected StarRocks {args.expected_version}, got {report['engine_version']}"
-            )
-        cursor.execute("SELECT @@sql_mode")
-        report["sql_mode"] = cursor.fetchone()[0]
-        if any(
-            mode in str(report["sql_mode"])
-            for mode in ("ANSI_QUOTES", "NO_BACKSLASH_ESCAPES", "PIPES_AS_CONCAT")
-        ):
-            raise RuntimeError(
-                "Execution acceptance requires default StarRocks string literal modes"
-            )
-        try:
-            check_function_catalog(cursor, report)
-            setup(cursor, database)
-            with tempfile.TemporaryDirectory() as temp:
-                model = Path(temp) / "model.yaml"
-                model.write_text(
-                    (FIXTURE / "model.yaml")
-                    .read_text()
-                    .replace("starrocks_compiler.", database + ".")
+    try:
+        with server(args) as connection, connection.cursor() as cursor:
+            cursor.execute("SELECT current_version()")
+            report["engine_version"] = cursor.fetchone()[0]
+            report["expected_version"] = args.expected_version
+            if not (
+                report["engine_version"] == args.expected_version
+                or report["engine_version"].startswith(args.expected_version + "-")
+            ):
+                raise RuntimeError(
+                    f"Expected StarRocks {args.expected_version}, got {report['engine_version']}"
                 )
-                cases = json.loads(
-                    (FIXTURE / "acceptance.json").read_text(), parse_float=Decimal
+            cursor.execute("SELECT @@sql_mode")
+            report["sql_mode"] = cursor.fetchone()[0]
+            if any(
+                mode in str(report["sql_mode"])
+                for mode in ("ANSI_QUOTES", "NO_BACKSLASH_ESCAPES", "PIPES_AS_CONCAT")
+            ):
+                raise RuntimeError(
+                    "Execution acceptance requires default StarRocks string literal modes"
                 )
-                for case in cases:
-                    request = Path(temp) / "query.json"
-                    request.write_text(json.dumps(case["query"]))
-                    command = [
-                        str(args.cli.resolve()),
-                        "compile",
-                        "--model",
-                        str(model),
-                        "--dialect",
-                        "starrocks",
-                        "--query-file",
-                        str(request),
-                    ]
-                    sql = subprocess.check_output(command, text=True)
-                    (args.output / (case["name"] + ".sql")).write_text(sql)
-                    cursor.execute(sql)
-                    rows = cursor.fetchall()
-                    expected = case["rows"]
-                    if not same_rows(rows, expected, case["ordered"]):
-                        raise AssertionError(
-                            f"{case['name']}: {rows!r} != {expected!r}\n{sql}"
-                        )
-                    report["cases"].append(
-                        {"name": case["name"], "rows": rows, "status": "passed"}
+            try:
+                check_function_catalog(cursor, report)
+                setup(cursor, database)
+                with tempfile.TemporaryDirectory() as temp:
+                    model = Path(temp) / "model.yaml"
+                    model.write_text(
+                        (FIXTURE / "model.yaml")
+                        .read_text()
+                        .replace("starrocks_compiler.", database + ".")
                     )
-                    print("PASS", case["name"], flush=True)
-                check_volatile_samples(
-                    cursor, args.cli, model, temp, args.output, report
-                )
-                check_randomized(
-                    cursor,
-                    args.cli,
-                    model,
-                    temp,
-                    args.output,
-                    report,
-                    args.random_cases,
-                )
-            report["status"] = "passed"
-        finally:
-            cursor.execute(f"DROP DATABASE IF EXISTS `{database}`")
-            (args.output / "report.json").write_text(
-                json.dumps(report, indent=2, default=str) + "\n"
-            )
+                    cases = json.loads(
+                        (FIXTURE / "acceptance.json").read_text(), parse_float=Decimal
+                    )
+                    for case in cases:
+                        request = Path(temp) / "query.json"
+                        request.write_text(json.dumps(case["query"]))
+                        command = [
+                            str(args.cli.resolve()),
+                            "compile",
+                            "--model",
+                            str(model),
+                            "--dialect",
+                            "starrocks",
+                            "--query-file",
+                            str(request),
+                        ]
+                        sql = subprocess.check_output(command, text=True)
+                        (args.output / (case["name"] + ".sql")).write_text(sql)
+                        cursor.execute(sql)
+                        rows = cursor.fetchall()
+                        expected = case["rows"]
+                        if not same_rows(rows, expected, case["ordered"]):
+                            raise AssertionError(
+                                f"{case['name']}: {rows!r} != {expected!r}\n{sql}"
+                            )
+                        report["cases"].append(
+                            {"name": case["name"], "rows": rows, "status": "passed"}
+                        )
+                        print("PASS", case["name"], flush=True)
+                    check_volatile_samples(
+                        cursor, args.cli, model, temp, args.output, report
+                    )
+                    check_randomized(
+                        cursor,
+                        args.cli,
+                        model,
+                        temp,
+                        args.output,
+                        report,
+                        args.random_cases,
+                    )
+            finally:
+                cursor.execute(f"DROP DATABASE IF EXISTS `{database}`")
+        report["status"] = "passed"
+    finally:
+        (args.output / "report.json").write_text(
+            json.dumps(report, indent=2, default=str) + "\n"
+        )
     print(f"Passed {len(report['cases'])} cases on {report['engine_version']}")
 
 
