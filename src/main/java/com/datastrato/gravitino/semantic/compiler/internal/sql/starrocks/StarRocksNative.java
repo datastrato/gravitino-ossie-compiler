@@ -486,8 +486,11 @@ final class StarRocksNative extends StarRocksBaseVisitor<SqlNode> {
   @Override
   public SqlNode visitDereference(StarRocksParser.DereferenceContext context) {
     SqlNode base = visit(context.base);
-    if (base instanceof SqlIdentifier && context.fieldName != null) {
-      String name = context.fieldName.getText();
+    if (base instanceof SqlIdentifier) {
+      String name =
+          context.fieldName == null
+              ? context.DOT_IDENTIFIER().getText().substring(1)
+              : context.fieldName.getText();
       return ((SqlIdentifier) base)
           .plus(identifier(name), name.startsWith("`") ? SqlParserPos.QUOTED_ZERO : POS);
     }

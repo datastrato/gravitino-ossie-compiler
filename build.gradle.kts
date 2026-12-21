@@ -65,21 +65,24 @@ val prepareTrinoGrammar by tasks.registering(Sync::class) {
 }
 
 // The pinned official grammar is testable independently of the engine and LineSQL.
+val starRocksGrammarOutput = layout.buildDirectory.dir("generated/sources/starRocksGrammar")
 val prepareStarRocksGrammar by tasks.registering(JavaExec::class) {
   val grammarDirectory = layout.projectDirectory.dir("src/main/antlr/starrocks")
-  val generated = layout.buildDirectory.dir("generated/sources/starRocksGrammar")
   inputs.dir(grammarDirectory)
-  outputs.dir(generated)
+  outputs.dir(starRocksGrammarOutput)
   classpath = starRocksGrammarTool
   mainClass.set("org.antlr.v4.Tool")
   args("-visitor", "-no-listener", "-package",
       "com.datastrato.gravitino.semantic.compiler.internal.sql.starrocks.grammar",
-      "-o", generated.get().asFile.absolutePath,
+      "-o", starRocksGrammarOutput.get().asFile.absolutePath,
       grammarDirectory.file("StarRocks.g4").asFile.absolutePath)
 }
 sourceSets.main { java.srcDir(prepareStarRocksGrammar) }
 sourceSets.main { java.srcDir(prepareTrinoGrammar) }
-tasks.javadoc { exclude("**/trino/grammar/**", "**/starrocks/grammar/**") }
+tasks.javadoc {
+  exclude("**/trino/grammar/**")
+  exclude { it.file.toPath().startsWith(starRocksGrammarOutput.get().asFile.toPath()) }
+}
 
 tasks.processResources {
   val compilerVersion = project.version.toString()

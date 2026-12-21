@@ -393,6 +393,33 @@ class TestStarRocksAdapterPlanning {
   }
 
   @Test
+  void digitLeadingSourceColumnBindsWithOrWithoutQuotes() throws Exception {
+    var single = query("{\"metrics\":[\"orders.total_revenue\"]}");
+    var joined =
+        query("{\"dimensions\":[\"customers.region\"],\"metrics\":[\"orders.total_revenue\"]}");
+    var direct = modelText().replace("SUM(amount)", "MAX(source.COLUMN)");
+    var field = modelText().replace("expression: amount\n", "expression: source.COLUMN\n");
+    var directSql =
+        adapter.compile(load(direct.replace("COLUMN", "`7d_amount`")), single, "starrocks");
+    var joinedSql =
+        adapter.compile(load(field.replace("COLUMN", "`7d_amount`")), joined, "starrocks");
+    var unquotedDirect =
+        adapter.compile(load(direct.replace("COLUMN", "7d_amount")), single, "starrocks");
+    var unquotedJoined =
+        adapter.compile(load(field.replace("COLUMN", "7d_amount")), joined, "starrocks");
+
+    assertTrue(directSql.isSuccess(), directSql.getDiagnostics().toString());
+    assertTrue(joinedSql.isSuccess(), joinedSql.getDiagnostics().toString());
+    assertTrue(unquotedDirect.isSuccess(), unquotedDirect.getDiagnostics().toString());
+    assertTrue(unquotedJoined.isSuccess(), unquotedJoined.getDiagnostics().toString());
+    assertEquals(directSql.getValue().getSql(), unquotedDirect.getValue().getSql());
+    String sql = unquotedJoined.getValue().getSql();
+    assertEquals(joinedSql.getValue().getSql(), sql);
+    assertTrue(sql.contains("`orders`.`7d_amount`"), sql);
+    assertFalse(sql.contains("`orders`.`source`"), sql);
+  }
+
+  @Test
   void nativeAggregateCatalogParticipatesInBinding() throws Exception {
     var model = load(modelText().replace("SUM(amount)", "NDV(amount)"));
     var result =
