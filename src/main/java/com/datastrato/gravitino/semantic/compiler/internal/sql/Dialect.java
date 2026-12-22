@@ -13,6 +13,7 @@ import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlUnresolvedFunction;
+import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParseException;
 import org.apache.calcite.sql.parser.SqlParser;
 import org.apache.calcite.sql.parser.SqlParserPos;
@@ -102,6 +103,22 @@ public interface Dialect {
   }
 
   /**
+   * Reports whether {@link #isBuiltInScalar} and {@link #isBuiltInAggregate} enumerate the whole
+   * function catalog of the target engine.
+   *
+   * <p>When true, the binder does not widen those answers with Calcite's standard operator table,
+   * so a name the engine lacks is rejected while compiling instead of failing at execution. A
+   * dialect whose lists are only a subset must leave this false. Window detection keeps consulting
+   * the standard table either way, because rejecting a window-only name as an unknown function
+   * would hide the accurate window diagnostic.
+   *
+   * @return whether the dialect's own lists are the complete catalog
+   */
+  default boolean hasCompleteFunctionCatalog() {
+    return false;
+  }
+
+  /**
    * Reports native support for a SQL operation.
    *
    * @param feature SQL construct to render
@@ -131,6 +148,17 @@ public interface Dialect {
    */
   default boolean canComputeEmptyAggregateEagerly(SqlNode aggregate) {
     return false;
+  }
+
+  /**
+   * Aggregates a boolean over the rows of one group, so a group reports whether any row satisfies
+   * the predicate. An empty group yields NULL, which the caller reads as absent.
+   *
+   * @param predicate boolean expression evaluated per row
+   * @return aggregate call that is true when at least one row satisfies the predicate
+   */
+  default SqlNode anyTrue(SqlNode predicate) {
+    return SqlStdOperatorTable.MAX.createCall(predicate.getParserPosition(), predicate);
   }
 
   /**

@@ -34,7 +34,7 @@ class TestStarRocksCompiler {
 
   @Test
   void publicApiIncludesStarRocksAndPreservesTrino() {
-    assertEquals(List.of("STARROCKS", "TRINO"), compiler.listDialects());
+    assertEquals(List.of("POSTGRES", "STARROCKS", "TRINO"), compiler.listDialects());
   }
 
   @Test

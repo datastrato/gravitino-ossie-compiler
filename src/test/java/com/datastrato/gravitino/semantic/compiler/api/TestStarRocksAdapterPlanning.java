@@ -34,7 +34,7 @@ class TestStarRocksAdapterPlanning {
   @Test
   void defaultCompilerRegistersStarRocksAlongsideTrino() throws Exception {
     var production = SemanticQueryCompiler.create();
-    assertEquals(List.of("STARROCKS", "TRINO"), production.listDialects());
+    assertEquals(List.of("POSTGRES", "STARROCKS", "TRINO"), production.listDialects());
     var request = query("{\"metrics\":[\"orders.total_revenue\"]}");
     var result = production.compile(load(modelText()), request, "starrocks");
     assertTrue(result.isSuccess(), result.getDiagnostics().toString());
