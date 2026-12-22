@@ -17,8 +17,9 @@ The compiler is available as a Java library and a command-line tool.
 ## Status
 
 - Version `0.1.0-SNAPSHOT`. It is not published to Maven Central. Build it from source.
-- Targets: Trino and StarRocks. Trino SQL is tested on Trino 478. See the
-  [StarRocks guide](docs/starrocks.md) for its expression subset and execution validation.
+- Targets: Trino, StarRocks and PostgreSQL. Trino SQL is tested on Trino 478. See the
+  [StarRocks guide](docs/starrocks.md) and the [PostgreSQL guide](docs/postgres.md) for their
+  expression subsets and execution validation.
 - Models follow Ossie `0.2.0.dev0`. Ossie `0.3.0.dev0` models are also read. Only
   expressions written for the target dialect are compiled, not the portable `OSSIE_SQL_2026`.
 
@@ -108,6 +109,8 @@ query options, the Java API and error codes.
 ## Documentation
 
 - [StarRocks](docs/starrocks.md): model expressions, SQL behavior, limitations and local execution tests.
+
+- [PostgreSQL](docs/postgres.md): model expressions, SQL behavior, limitations and local execution tests.
 
 - [Reference](docs/reference.md): CLI, query JSON, extensions, model support, Java API, Explain
   and error codes.
