@@ -3,7 +3,7 @@
 
 Dependencies: PyMySQL 1.1.2. Default: a disposable starrocks/allin1-ubuntu:4.1.4
 container. --host uses an existing test server; only a newly created UUID database
-is modified and it is always dropped. Passwords are read from STARROCKS_TEST_PASSWORD.
+is modified and the runner attempts to drop it during cleanup. Passwords are read from STARROCKS_TEST_PASSWORD.
 """
 import argparse
 from datetime import date, datetime
@@ -14,6 +14,7 @@ import os
 import random
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -22,6 +23,35 @@ ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = ROOT / "src/test/resources/golden/fixtures/starrocks-retail"
 CLI = ROOT / "cli/build/install/semantic-query-compiler/bin/semantic-query-compiler"
 IMAGE = "starrocks/allin1-ubuntu:4.1.4"
+
+
+def connect(args, host, port):
+    import pymysql
+
+    return pymysql.connect(
+        host=host,
+        port=int(port),
+        user=args.user,
+        password=os.environ.get("STARROCKS_TEST_PASSWORD", ""),
+        autocommit=True,
+        connect_timeout=3,
+        read_timeout=120,
+        charset="utf8mb4",
+    )
+
+
+@contextmanager
+def cleanup(action):
+    try:
+        yield
+    except BaseException:
+        try:
+            action()
+        except Exception as error:
+            print(f"Cleanup failed: {error}", file=sys.stderr)
+        raise
+    else:
+        action()
 
 
 @contextmanager
@@ -56,16 +86,7 @@ def server(args):
         while time.monotonic() < deadline:
             connection = None
             try:
-                connection = pymysql.connect(
-                    host=host,
-                    port=int(port),
-                    user=args.user,
-                    password=os.environ.get("STARROCKS_TEST_PASSWORD", ""),
-                    autocommit=True,
-                    connect_timeout=3,
-                    read_timeout=120,
-                    charset="utf8mb4",
-                )
+                connection = connect(args, host, port)
                 with connection.cursor(pymysql.cursors.DictCursor) as cursor:
                     cursor.execute("SHOW BACKENDS")
                     if any(
@@ -76,7 +97,7 @@ def server(args):
                 last_error = RuntimeError("StarRocks has no live backend")
             except pymysql.Error as error:
                 last_error = error
-            if connection:
+            if connection is not None and connection.open:
                 connection.close()
             time.sleep(1)
         else:
@@ -84,16 +105,47 @@ def server(args):
         try:
             yield connection
         finally:
-            connection.close()
+            if connection.open:
+                connection.close()
     except BaseException:
         if container:
-            subprocess.run(["docker", "logs", "--tail", "80", container], check=False)
+            try:
+                subprocess.run(["docker", "logs", "--tail", "80", container], check=False)
+            except OSError as error:
+                print(f"Could not read Docker logs: {error}", file=sys.stderr)
+            try:
+                stop_container(container)
+            except (OSError, subprocess.CalledProcessError) as error:
+                print(f"Could not stop Docker container: {error}", file=sys.stderr)
         raise
-    finally:
+    else:
         if container:
-            subprocess.run(
-                ["docker", "stop", container], check=False, stdout=subprocess.DEVNULL
-            )
+            stop_container(container)
+
+
+def stop_container(container):
+    subprocess.run(
+        ["docker", "stop", container], check=True, stdout=subprocess.DEVNULL
+    )
+
+
+def drop_database(args, connection, cursor, database, report):
+    statement = f"DROP DATABASE IF EXISTS `{database}`"
+    try:
+        if args.host and not connection.open:
+            fresh = connect(args, args.host, args.port)
+            try:
+                with fresh.cursor() as cleanup_cursor:
+                    cleanup_cursor.execute(statement)
+            finally:
+                if fresh.open:
+                    fresh.close()
+        else:
+            cursor.execute(statement)
+    except Exception as error:
+        report["database"] = database
+        report["database_cleanup_error"] = str(error)
+        raise
 
 
 def setup(cursor, database):
@@ -401,7 +453,7 @@ def run(args):
                 raise RuntimeError(
                     "Execution acceptance requires default StarRocks string literal modes"
                 )
-            try:
+            with cleanup(lambda: drop_database(args, connection, cursor, database, report)):
                 check_function_catalog(cursor, report)
                 setup(cursor, database)
                 with tempfile.TemporaryDirectory() as temp:
@@ -452,8 +504,6 @@ def run(args):
                         report,
                         args.random_cases,
                     )
-            finally:
-                cursor.execute(f"DROP DATABASE IF EXISTS `{database}`")
         report["status"] = "passed"
     finally:
         (args.output / "report.json").write_text(

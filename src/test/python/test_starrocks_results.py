@@ -1,14 +1,18 @@
 # Copyright 2026 Datastrato Inc.
+from contextlib import redirect_stderr
 from datetime import datetime
 from decimal import Decimal
+from io import StringIO
 import json
 from pathlib import Path
+from subprocess import CalledProcessError
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-from starrocks_acceptance import run, same_rows
+from starrocks_acceptance import run, same_rows, server
 
 
 class TestStarRocksResults(unittest.TestCase):
@@ -124,6 +128,81 @@ class TestAcceptanceReports(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "drop failed"):
                     run(args)
             self.assertEqual(json.loads((output / "report.json").read_text())["status"], "failed")
+
+
+    def test_host_timeout_uses_fresh_connection_and_preserves_original_error(self):
+        for drop_fails in (False, True):
+            with (
+                self.subTest(drop_fails=drop_fails),
+                TemporaryDirectory() as directory,
+                patch("starrocks_acceptance.server") as engine,
+                patch("starrocks_acceptance.connect") as connect,
+                patch("starrocks_acceptance.check_function_catalog"),
+                patch("starrocks_acceptance.setup") as setup,
+                redirect_stderr(StringIO()),
+            ):
+                connection = engine.return_value.__enter__.return_value
+                connection.open = False
+                cursor = connection.cursor.return_value.__enter__.return_value
+                cursor.fetchone.side_effect = [("4.1.4",), ("",)]
+                timeout = RuntimeError("lost connection during query")
+                setup.side_effect = timeout
+                fresh = connect.return_value
+                cleanup_cursor = fresh.cursor.return_value.__enter__.return_value
+                if drop_fails:
+                    cleanup_cursor.execute.side_effect = RuntimeError("drop failed")
+                output = Path(directory)
+                args = SimpleNamespace(
+                    host="test", port=9030, output=output, expected_version="4.1.4"
+                )
+                with self.assertRaises(RuntimeError) as caught:
+                    run(args)
+                self.assertIs(caught.exception, timeout)
+                connect.assert_called_once_with(args, "test", 9030)
+                database = setup.call_args.args[1]
+                cleanup_cursor.execute.assert_called_once_with(
+                    f"DROP DATABASE IF EXISTS `{database}`"
+                )
+                fresh.close.assert_called_once()
+                report = json.loads((output / "report.json").read_text())
+                self.assertEqual(report["status"], "failed")
+                if drop_fails:
+                    self.assertEqual(report["database"], database)
+                    self.assertEqual(report["database_cleanup_error"], "drop failed")
+                else:
+                    self.assertNotIn("database_cleanup_error", report)
+
+    def test_docker_stop_failure_surfaces_without_masking_test_failure(self):
+        for test_fails in (False, True):
+            with (
+                self.subTest(test_fails=test_fails),
+                patch.dict(sys.modules, {"pymysql": MagicMock()}),
+                patch("starrocks_acceptance.connect") as connect,
+                patch("starrocks_acceptance.subprocess.check_output") as command_output,
+                patch("starrocks_acceptance.subprocess.run") as command,
+                redirect_stderr(StringIO()),
+            ):
+                command_output.side_effect = ["test-container", "127.0.0.1:9030"]
+                cursor = connect.return_value.cursor.return_value.__enter__.return_value
+                cursor.fetchall.return_value = [{"Alive": True}]
+                stop = ["docker", "stop", "test-container"]
+                stop_failure = CalledProcessError(1, stop)
+
+                def run_command(argv, *, check, **kwargs):
+                    if argv == stop and check:
+                        raise stop_failure
+
+                command.side_effect = run_command
+                args = SimpleNamespace(host=None, image="test-image", startup_timeout=5)
+                test_failure = RuntimeError("test failed")
+                expected = test_failure if test_fails else stop_failure
+                with self.assertRaises(type(expected)) as caught:
+                    with server(args):
+                        if test_fails:
+                            raise test_failure
+                self.assertIs(caught.exception, expected)
+                self.assertEqual(command.call_args.args[0], stop)
+                self.assertTrue(command.call_args.kwargs["check"])
 
 
 if __name__ == "__main__":

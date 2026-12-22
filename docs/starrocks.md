@@ -187,13 +187,9 @@ it starts/removes its own container when no host is supplied. Other releases req
 `--image` and `--expected-version` arguments. The earlier 3.5.21 run is supplemental evidence,
 not the target compatibility baseline.
 
-The re-split branch passed 525 library tests, 28 CLI tests and all 11 Python unit tests
-(including five result-comparator tests). The earlier 4.1.4 execution run passed all 52 cases
-(37 fixed, three volatile-sampling checks and twelve seeded randomized cases); the community
-also reproduced that result. This PR reorganization did not rerun the engine: production
-compiler code, execution fixtures and runner are unchanged from the validated implementation.
-Generated SQL and the execution report are written under `build/starrocks-acceptance/` when
-the commands above are rerun.
+The December 16 update recorded an earlier 52-case StarRocks 4.1.4 run (37 fixed, three volatile-sampling
+checks, and twelve seeded cases). The post-rebase run passed the current suite of 65 cases
+on StarRocks 4.1.4 (50 fixed, three volatile-sampling checks, and twelve seeded cases).
 
 
 ### Ordered distinct filter regression coverage
@@ -202,5 +198,4 @@ The adapter tests cover both spellings, ASC/DESC, NULLS FIRST/LAST, implicit ASC
 multiple/different sort keys, integer DIV, volatile values, global and multi-fact grouping,
 and parser round-trips of generated SQL. The acceptance fixture adds thirteen cases for
 ordered duplicate values, retained NULLs, FALSE/UNKNOWN filters, other sort keys and DIV.
-These new engine-result expectations have compilation coverage; they were not executed
-against StarRocks as part of the 2026-12-16 update (SQL execution was explicitly excluded).
+The post-rebase run executed all thirteen cases against StarRocks 4.1.4.
