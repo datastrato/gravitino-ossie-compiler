@@ -326,7 +326,7 @@ the metric definition checks.
 | `E_AMBIGUOUS_MEASURE_GRAIN` | An aggregate in a model-scoped metric reads no dataset or several datasets. |
 | `E_DEFERRED_WINDOWED_METRIC` | A model-scoped metric uses a window function. |
 | `E_UNSUPPORTED_WINDOW` | A dataset-scoped metric uses a window function. |
-| `E_NO_PATH` | No metric reaches a dimension, or reaching it needs a step from a one side to a many side. |
+| `E_NO_PATH` | No metric reaches a dimension. The message says whether reaching it needs a step from a one side to a many side, which could double count, or no relationships connect the datasets. |
 | `E_PARTIAL_DIMENSION_REACHABILITY` | Only some metrics reach a dimension. |
 | `E_UNSUPPORTED_FILTER_PATH` | A metric, or the anchor of a dimension-only query, cannot reach the filter. |
 | `E_AMBIGUOUS_PATH` | Several paths, or several anchors, are possible and none is selected. |

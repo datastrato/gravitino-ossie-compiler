@@ -4,6 +4,7 @@
 package com.datastrato.gravitino.semantic.compiler.internal.planning;
 
 import com.datastrato.gravitino.semantic.compiler.api.OssieModel.Member;
+import com.datastrato.gravitino.semantic.compiler.api.OssieModel.Relationship;
 import com.datastrato.gravitino.semantic.compiler.api.SemanticQuery;
 import com.datastrato.gravitino.semantic.compiler.api.SemanticQuery.SortKey;
 import com.datastrato.gravitino.semantic.compiler.internal.CompilerFailure;
@@ -254,7 +255,7 @@ public final class Planner {
           query, dimValues, metricValues, outputs, filter, sorts, anchors(dimensionDatasets));
     }
 
-    checkReachability(dimValues, metricHomes);
+    checkReachability(dimensions, dimValues, metricHomes);
     if (filter != null) {
       for (Map.Entry<String, String> entry : homeMetrics.entrySet()) {
         checkFilterReachability(filter, entry.getKey(), entry.getValue());
@@ -394,17 +395,23 @@ public final class Planner {
   }
 
   private void checkReachability(
-      List<DimensionValue> dimensions, Map<String, List<String>> metricHomes) {
+      List<SemanticQuery.Dimension> selections,
+      List<DimensionValue> dimensions,
+      Map<String, List<String>> metricHomes) {
     CompilerFailure partial = null;
-    for (DimensionValue dimension : dimensions) {
+    for (int i = 0; i < dimensions.size(); i++) {
+      DimensionValue dimension = dimensions.get(i);
       int reachable = 0;
       String missingMetric = null;
+      String missingHome = null;
       String missingDataset = null;
       for (Map.Entry<String, List<String>> metric : metricHomes.entrySet()) {
+        String unreachableFrom = null;
         String unreachable = null;
         for (String home : metric.getValue()) {
           for (String dataset : dimension.getExpression().getDatasets()) {
             if (!home.equals(dataset) && !paths.reaches(home, dataset)) {
+              unreachableFrom = home;
               unreachable = dataset;
               break;
             }
@@ -417,21 +424,17 @@ public final class Planner {
           reachable++;
         } else if (missingMetric == null) {
           missingMetric = metric.getKey();
+          missingHome = unreachableFrom;
           missingDataset = unreachable;
         }
       }
       if (reachable == 0) {
-        throw new CompilerFailure(
-            "E_NO_PATH",
-            "No path from "
-                + missingMetric
-                + " to "
-                + missingDataset
-                + " for dimension "
-                + dimension.getOutput()
-                + ". A reverse traversal requires Layer 2.",
-            "dimensions",
-            missingMetric);
+        String field = selections.get(i).getField();
+        throw noPath(
+            missingMetric,
+            field == null ? dimension.getOutput() : field,
+            missingHome,
+            missingDataset);
       }
       if (reachable < metricHomes.size() && partial == null) {
         partial =
@@ -450,6 +453,27 @@ public final class Planner {
     if (partial != null) {
       throw partial;
     }
+  }
+
+  private CompilerFailure noPath(String metric, String dimension, String home, String dataset) {
+    Relationship reverse = paths.lastReverseStep(home, dataset);
+    String reason =
+        reverse == null
+            ? "no relationship path between " + home + " and " + dataset + "."
+            : "joining "
+                + reverse.to()
+                + " to "
+                + reverse.from()
+                + " through "
+                + reverse.name()
+                + " could double count. Use a metric on "
+                + reverse.from()
+                + " or another dimension.";
+    return new CompilerFailure(
+        "E_NO_PATH",
+        "Cannot group " + metric + " by " + dimension + ": " + reason,
+        "dimensions",
+        metric);
   }
 
   private List<String> anchors(Set<String> dimDatasets) {

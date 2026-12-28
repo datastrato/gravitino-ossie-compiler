@@ -76,6 +76,53 @@ public final class PathFinder {
   }
 
   /**
+   * Explains why a dataset that {@link #reaches} rejected is unreachable. Among the connections
+   * that ignore relationship direction, it follows one with the fewest one-to-many steps. The last
+   * such step is returned because its many side reaches the target through forward steps only.
+   *
+   * <p>The search visits each dataset once and does not use the budget, so a completed
+   * reachability check never turns into a search limit error.
+   *
+   * @param from starting dataset
+   * @param to target dataset without a forward path from the start
+   * @return the relationship crossed from its one side to its many side, or null when no
+   *     relationships connect the datasets
+   */
+  @Nullable
+  public Relationship lastReverseStep(String from, String to) {
+    Map<String, Relationship> lastReverse = new LinkedHashMap<>();
+    lastReverse.put(from, null);
+    List<String> layer = new ArrayList<>();
+    layer.add(from);
+    // Every dataset in a layer needs the same number of reverse steps.
+    while (!layer.isEmpty()) {
+      for (int i = 0; i < layer.size(); i++) {
+        String dataset = layer.get(i);
+        for (Relationship step : index.outgoing(dataset)) {
+          if (!lastReverse.containsKey(step.to())) {
+            lastReverse.put(step.to(), lastReverse.get(dataset));
+            layer.add(step.to());
+          }
+        }
+      }
+      if (lastReverse.containsKey(to)) {
+        return lastReverse.get(to);
+      }
+      List<String> next = new ArrayList<>();
+      for (String dataset : layer) {
+        for (Relationship step : index.incoming(dataset)) {
+          if (!lastReverse.containsKey(step.from())) {
+            lastReverse.put(step.from(), step);
+            next.add(step.from());
+          }
+        }
+      }
+      layer = next;
+    }
+    return null;
+  }
+
+  /**
    * Lists all simple paths in declaration order for discovery.
    *
    * @param from starting dataset

@@ -424,6 +424,127 @@ metrics:
   }
 
   @Test
+  void explainsWhyNoMetricReachesADimension() throws Exception {
+    // orders <- items -> products <- reviews, orders -> customers <- returns, and no path to stores
+    var model =
+        load(
+            "{version: 0.2.0.dev0, name: shop, datasets: ["
+                + String.join(
+                    ", ",
+                    countedDataset("orders", "customer_id", "parent_id"),
+                    countedDataset("items", "order_id", "product_id"),
+                    countedDataset("products"),
+                    countedDataset("reviews", "product_id"),
+                    countedDataset("customers"),
+                    countedDataset("returns", "customer_id"),
+                    countedDataset("stores"))
+                + "], relationships: ["
+                + String.join(
+                    ", ",
+                    manyToOne("order_parent", "orders", "parent_id", "orders"),
+                    manyToOne("item_order", "items", "order_id", "orders"),
+                    manyToOne("item_product", "items", "product_id", "products"),
+                    manyToOne("review_product", "reviews", "product_id", "products"),
+                    manyToOne("order_customer", "orders", "customer_id", "customers"),
+                    manyToOne("return_customer", "returns", "customer_id", "customers"))
+                + "], metrics: [{name: both, expression: {dialects: [{dialect: TRINO,"
+                + " expression: 'COUNT(orders.id) + COUNT(items.id)'}]}}]}");
+
+    assertReverseStep(model, "orders.n", "items.id", "orders", "item_order", "items");
+    assertReverseStep(model, "both", "items.id", "orders", "item_order", "items");
+    // The reverse step need not touch the home or the requested dataset.
+    assertReverseStep(model, "orders.n", "products.id", "orders", "item_order", "items");
+    assertReverseStep(model, "orders.n", "returns.id", "customers", "return_customer", "returns");
+    // With several reverse steps, only the last many side reaches the dimension.
+    assertReverseStep(model, "orders.n", "reviews.id", "products", "review_product", "reviews");
+
+    assertEquals(
+        "Cannot group orders.n by stores.id: no relationship path between orders and stores.",
+        noPath(compiler, model, "{\"metrics\":[\"orders.n\"],\"dimensions\":[\"stores.id\"]}"));
+
+    String reason =
+        "joining orders to items through item_order could double count."
+            + " Use a metric on items or another dimension.";
+    assertEquals(
+        "Cannot group orders.n by items.id: " + reason,
+        noPath(
+            compiler,
+            model,
+            "{\"metrics\":[\"orders.n\"],"
+                + "\"dimensions\":[{\"field\":\"items.id\",\"alias\":\"x\"}]}"));
+    assertEquals(
+        "Cannot group orders.n by item: " + reason,
+        noPath(
+            compiler,
+            model,
+            "{\"metrics\":[\"orders.n\"],\"extensions\":[\"dimension-expressions\"],"
+                + "\"dimensions\":[{\"expression\":\"ABS(items.id)\",\"alias\":\"item\"}]}"));
+  }
+
+  @Test
+  void explainingAMissingPathDoesNotUseTheSearchBudget() throws Exception {
+    var model =
+        load(
+            "{version: 0.2.0.dev0, name: shop, datasets: ["
+                + countedDataset("orders")
+                + ", "
+                + countedDataset("items", "order_id")
+                + "], relationships: ["
+                + manyToOne("item_order", "items", "order_id", "orders")
+                + "]}");
+    String json = "{\"metrics\":[\"orders.n\"],\"dimensions\":[\"items.id\"]}";
+    assertEquals(
+        noPath(compiler, model, json),
+        noPath(SemanticQueryCompiler.createWithPathSearchLimit(0), model, json));
+  }
+
+  private void assertReverseStep(
+      OssieModel model, String metric, String field, String one, String relationship, String many)
+      throws Exception {
+    String request = "{\"metrics\":[\"%s\"],\"dimensions\":[\"%s\"]}";
+    assertEquals(
+        String.format(
+            "Cannot group %s by %s: joining %s to %s through %s could double count."
+                + " Use a metric on %s or another dimension.",
+            metric, field, one, many, relationship, many),
+        noPath(compiler, model, String.format(request, metric, field)));
+    var suggested =
+        compiler.compile(model, query(String.format(request, many + ".n", field)), "trino");
+    assertTrue(suggested.isSuccess(), () -> suggested.getDiagnostics().toString());
+  }
+
+  private static String noPath(SemanticQueryCompiler compiler, OssieModel model, String json)
+      throws Exception {
+    var compiled = compiler.compile(model, query(json), "trino").getDiagnostics();
+    var explained = compiler.explain(model, query(json), "trino").getDiagnostics();
+    assertEquals(1, compiled.size());
+    assertEquals("E_NO_PATH", compiled.get(0).getCode(), compiled.get(0).getMessage());
+    assertEquals("E_NO_PATH", explained.get(0).getCode(), explained.get(0).getMessage());
+    assertEquals(compiled.get(0).getMessage(), explained.get(0).getMessage());
+    return compiled.get(0).getMessage();
+  }
+
+  private static String countedDataset(String name, String... keys) {
+    StringBuilder fields = new StringBuilder(member("id", "id"));
+    for (String key : keys) {
+      fields.append(", ").append(member(key, key));
+    }
+    return String.format(
+        "{name: %s, source: shop.mart.%s, primary_key: [id], fields: [%s], metrics: [%s]}",
+        name, name, fields, member("n", "COUNT(id)"));
+  }
+
+  private static String member(String name, String expression) {
+    return String.format(
+        "{name: %s, expression: {dialects: [{dialect: TRINO, expression: %s}]}}", name, expression);
+  }
+
+  private static String manyToOne(String name, String from, String key, String to) {
+    return String.format(
+        "{name: %s, from: %s, to: %s, from_columns: [%s], to_columns: [id]}", name, from, to, key);
+  }
+
+  @Test
   void bindsDiscoveryToTheRequestedDialectAndItsMetricHome() throws Exception {
     var both =
         retail()

@@ -29,6 +29,7 @@ public final class ModelIndex {
   private final Map<String, Member> modelMetrics = new LinkedHashMap<>();
   private final Map<String, Relationship> relationships = new LinkedHashMap<>();
   private final Map<String, List<Relationship>> outgoing = new LinkedHashMap<>();
+  private final Map<String, List<Relationship>> incoming = new LinkedHashMap<>();
 
   /**
    * Indexes a model and reports malformed references as {@code E_INVALID_MODEL}.
@@ -88,6 +89,7 @@ public final class ModelIndex {
         throw duplicate("relationship", relationship.name(), "$.relationships[" + i + "]");
       }
       outgoing.computeIfAbsent(relationship.from(), name -> new ArrayList<>()).add(relationship);
+      incoming.computeIfAbsent(relationship.to(), name -> new ArrayList<>()).add(relationship);
     }
     List<Member> declaredMetrics = model.metrics();
     for (int i = 0; i < declaredMetrics.size(); i++) {
@@ -182,6 +184,14 @@ public final class ModelIndex {
    */
   public List<Relationship> outgoing(String dataset) {
     return Collections.unmodifiableList(outgoing.getOrDefault(dataset, ImmutableList.of()));
+  }
+
+  /**
+   * @param dataset model dataset name
+   * @return relationships whose one side is the dataset, in model order
+   */
+  public List<Relationship> incoming(String dataset) {
+    return Collections.unmodifiableList(incoming.getOrDefault(dataset, ImmutableList.of()));
   }
 
   // Declarations and relationship endpoints retain their exact spelling. Query names also

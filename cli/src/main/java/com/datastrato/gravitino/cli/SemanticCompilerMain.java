@@ -248,8 +248,14 @@ public final class SemanticCompilerMain {
                 + " Use model Metric names in --metrics and dataset.field references in"
                 + " expressions.");
         break;
-      case "E_NO_ANCHOR":
       case "E_NO_PATH":
+        err.println(
+            "Hint: Run 'semantic-query-compiler dimensions --model <model.yaml> --dialect <name>"
+                + " --metrics <ref>' to list the fields that can group a metric, or"
+                + " 'semantic-query-compiler describe --model <model.yaml>' to find"
+                + " relationships.");
+        break;
+      case "E_NO_ANCHOR":
       case "E_PARTIAL_DIMENSION_REACHABILITY":
       case "E_UNSUPPORTED_FILTER_PATH":
         err.println(

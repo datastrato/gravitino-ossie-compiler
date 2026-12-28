@@ -161,6 +161,30 @@ class TestSemanticCompilerMain {
   }
 
   @Test
+  void missingPathHintListsDimensionsInsteadOfPathSelectors() throws Exception {
+    Path file = model(MODEL.replace("SUM(orders.amount)", "COUNT(customers.id)"));
+    assertEquals(
+        1,
+        run(
+            file,
+            "compile",
+            "--metrics",
+            "revenue",
+            "--dimensions",
+            "orders.amount",
+            "--dialect",
+            "trino"));
+    String error = stderr.toString();
+    assertTrue(
+        error.startsWith(
+            "E_NO_PATH at dimensions: Cannot group revenue by orders.amount: joining customers to"
+                + " orders through orders_to_customers could double count."),
+        error);
+    assertTrue(error.contains("semantic-query-compiler dimensions"), error);
+    assertFalse(error.contains("using"), error);
+  }
+
+  @Test
   void explainTextShowsRowDeduplicationForAMixedFilter() throws Exception {
     Path file = model(MODEL);
     assertEquals(
