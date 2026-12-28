@@ -479,6 +479,20 @@ metrics:
             model,
             "{\"metrics\":[\"orders.n\"],\"extensions\":[\"dimension-expressions\"],"
                 + "\"dimensions\":[{\"expression\":\"ABS(items.id)\",\"alias\":\"item\"}]}"));
+    // These aliases are distinct, but the second one gets a generated SQL column name.
+    String aliases =
+        """
+        {"metrics":["orders.n"],"extensions":["dimension-expressions"],"dimensions":[
+          {"expression":"ABS(orders.id)","alias":%s},{"expression":"ABS(items.id)","alias":%s}]}
+        """;
+    String plain = "\"item\"";
+    String quoted = "\"\\\"Item\\\"\"";
+    assertEquals(
+        "Cannot group orders.n by \"Item\": " + reason,
+        noPath(compiler, model, String.format(aliases, plain, quoted)));
+    assertEquals(
+        "Cannot group orders.n by item: " + reason,
+        noPath(compiler, model, String.format(aliases, quoted, plain)));
   }
 
   @Test

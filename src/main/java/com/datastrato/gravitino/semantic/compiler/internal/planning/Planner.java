@@ -429,12 +429,11 @@ public final class Planner {
         }
       }
       if (reachable == 0) {
-        String field = selections.get(i).getField();
-        throw noPath(
-            missingMetric,
-            field == null ? dimension.getOutput() : field,
-            missingHome,
-            missingDataset);
+        // The output name can be a generated key, so show the dimension as requested.
+        SemanticQuery.Dimension selection = selections.get(i);
+        String requested =
+            selection.getField() == null ? selection.getAlias() : selection.getField();
+        throw noPath(missingMetric, requested, missingHome, missingDataset);
       }
       if (reachable < metricHomes.size() && partial == null) {
         partial =
