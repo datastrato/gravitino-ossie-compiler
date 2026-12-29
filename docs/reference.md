@@ -10,6 +10,8 @@ the compiler. The [design](../design-docs/semantic-query-compiler-design.md) exp
 are planned.
 
 StarRocks usage and dialect-specific limits are described in the [StarRocks guide](starrocks.md).
+PostgreSQL usage and dialect-specific limits are described in the
+[PostgreSQL guide](postgres.md).
 
 Examples use the [retail model](../src/test/resources/golden/fixtures/retail/model.yaml).
 
@@ -25,7 +27,7 @@ semantic-query-compiler <command> [options]
 | `explain` | The semantic plan as JSON, or as a text tree with `--format text`. |
 | `dimensions` | JSON list of the fields that can group all the given metrics, with path choices. |
 | `describe` | JSON description of the model's datasets, fields, metrics and relationships. |
-| `dialects` | A JSON object whose `dialects` array lists the supported dialect names in uppercase, such as `{"dialects": ["STARROCKS", "TRINO"]}`. |
+| `dialects` | A JSON object whose `dialects` array lists the supported dialect names in uppercase, such as `{"dialects": ["POSTGRES", "STARROCKS", "TRINO"]}`. |
 
 Options take the form `--name value` or `--name=value`. Repeat an option marked *repeatable* once
 per value. `--help` or `-h` after a command prints its options.

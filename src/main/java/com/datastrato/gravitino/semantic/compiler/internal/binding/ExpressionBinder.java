@@ -538,7 +538,11 @@ public final class ExpressionBinder {
     if (!dialect.isBuiltInNamespace(id)) {
       return false;
     }
-    return !standardFunctions(id).isEmpty() || dialect.isBuiltInScalar(id);
+    if (dialect.isBuiltInScalar(id)) {
+      return true;
+    }
+    // A dialect with a complete catalog already answered, so the standard table cannot widen it.
+    return !dialect.hasCompleteFunctionCatalog() && !standardFunctions(id).isEmpty();
   }
 
   /**
@@ -775,6 +779,11 @@ public final class ExpressionBinder {
     if (index.model().aggregateFunctions(dialect.name()).contains(name)
         || dialect.isBuiltInAggregate(function)) {
       return true;
+    }
+    if (dialect.hasCompleteFunctionCatalog()) {
+      // The dialect already enumerated its aggregates, so neither the standard table nor a
+      // Calcite-resolved operator may widen the answer with a name the engine cannot run.
+      return false;
     }
     if (operator instanceof SqlUnresolvedFunction) {
       return dialect.isBuiltInNamespace(function)

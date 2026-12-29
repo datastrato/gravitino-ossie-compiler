@@ -16,6 +16,7 @@ import com.datastrato.gravitino.semantic.compiler.internal.sql.Dialect;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectException;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.DialectRegistry;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.SqlPlanRenderer;
+import com.datastrato.gravitino.semantic.compiler.internal.sql.postgres.PostgresDialect;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.starrocks.StarRocksDialect;
 import com.datastrato.gravitino.semantic.compiler.internal.sql.trino.TrinoDialect;
 import java.util.ArrayList;
@@ -37,7 +38,7 @@ final class SemanticCompilerImpl implements SemanticQueryCompiler {
   }
 
   SemanticCompilerImpl(int pathBudget) {
-    this(pathBudget, TrinoDialect.INSTANCE, StarRocksDialect.INSTANCE);
+    this(pathBudget, TrinoDialect.INSTANCE, StarRocksDialect.INSTANCE, PostgresDialect.INSTANCE);
   }
 
   SemanticCompilerImpl(int pathBudget, Dialect... targets) {

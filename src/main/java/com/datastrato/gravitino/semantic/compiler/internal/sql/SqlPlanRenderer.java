@@ -268,7 +268,7 @@ public final class SqlPlanRenderer {
               POS,
               identifier("branch_rows", branchId),
               SqlLiteral.createExactNumeric(Integer.toString(i), POS));
-      SqlNode present = SqlStdOperatorTable.MAX.createCall(POS, belongs);
+      SqlNode present = dialect.anyTrue(belongs);
       for (Component component : branch.getComponents()) {
         String name = component.getName();
         SqlNode aggregate = component.getAggregate().getPhysical();
